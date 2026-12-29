@@ -1,5 +1,6 @@
 // Knit Nook: tabs, storage and screens. The color studio loads on demand.
 import { FEELS } from './feel.js';
+import { trace } from './stripes.js';
 import { THEMES, setTheme } from './themes.js';
 import { GARMENTS } from './garments.js';
 import { CARE, CARE_ICON, careText, hasCare, strictest, careForFiber } from './care.js';
@@ -38,7 +39,7 @@ for (const m of db.mats) { m.kind = RENAMED[m.kind] || m.kind; m.unit = RENAMED[
 if (!db.current.pattern && Object.values(db.current.zones).every((c) => c === '#7f9fe0')) db.current = DEFAULT_DESIGN();
 
 const view = $('#view');
-let tab = 'home', studio = null, ui = { undo: [], page: 0, brush: 2, smart: true, erase: false, compare: false, stash: 'yarn', q: '', sort: 'new', mode: 'colors', area: 'body', photo: null, open: null, filter: 'all' };
+let tab = 'home', studio = null, ui = { undo: [], page: 0, brush: 2, tool: 'edges', erase: false, compare: false, stash: 'yarn', q: '', sort: 'new', mode: 'colors', area: 'body', photo: null, open: null, filter: 'all' };
 
 /* ---------- icons ---------- */
 const I = {
@@ -975,14 +976,15 @@ async function ideasPanel(body) {
 // Correct the areas the app found: paint with a finger.
 function fixPanel(body, list) {
   body.innerHTML = `<div class="scroller" role="tablist" aria-label="What to paint">${list.map((a) => `<button class="chip ${!ui.erase && a.id === ui.area ? 'on' : ''}" data-a="${a.id}"><i style="background:${esc(a.color)}"></i>${a.label}</button>`).join('')}${list.length < 8 ? '<button class="chip" data-new>+ New area</button>' : ''}<button class="chip ${ui.erase ? 'on' : ''}" data-er>Not the garment</button></div>
-    <div class="photo-pane"><span class="sizes" role="radiogroup" aria-label="Brush size">${[1, 2, 3].map((n) => `<button role="radio" aria-checked="${ui.brush === n}" data-b="${n}" aria-label="${['Small', 'Medium', 'Large'][n - 1]}"><i style="width:${n * 8}px;height:${n * 8}px"></i></button>`).join('')}</span><button class="btn sm ${ui.smart ? '' : 'ghost'}" id="x-smart" aria-pressed="${ui.smart}">Follow edges ${ui.smart ? 'on' : 'off'}</button></div>
+    <div class="photo-pane"><span class="sizes" role="radiogroup" aria-label="Brush size">${[1, 2, 3].map((n) => `<button role="radio" aria-checked="${ui.brush === n}" data-b="${n}" aria-label="${['Small', 'Medium', 'Large'][n - 1]}"><i style="width:${n * 8}px;height:${n * 8}px"></i></button>`).join('')}</span></div>
+    <div class="scroller" role="radiogroup" aria-label="How to paint">${[['edges', 'Follow edges'], ['light', 'Light stripe'], ['dark', 'Dark stripe'], ['free', 'Paint freely']].map(([k, n]) => `<button class="chip ${ui.tool === k ? 'on' : ''}" role="radio" aria-checked="${ui.tool === k}" data-tool="${k}">${n}</button>`).join('')}</div>
     <div class="photo-pane"><button class="btn sm ghost" id="x-pick" aria-pressed="${!!ui.pick}">${ui.pick ? 'Now tap it' : 'Wrong garment?'}</button>${list.length > 1 ? '<button class="btn sm ghost" id="x-few">Fewer colors</button>' : ''}</div>
-    <p class="muted">Pick an area, then paint on the photo. Pinch to zoom in.</p>`;
+    <p class="muted">${ui.tool === 'light' || ui.tool === 'dark' ? `Swipe along a stripe. Only stitches ${ui.tool === 'light' ? 'lighter' : 'darker'} than the yarn around them change.` : 'Pick an area, then paint on the photo. Pinch to zoom in.'}</p>`;
   $('#x-pick').onclick = () => { ui.pick = !ui.pick; panel(); if (ui.pick) toast('Tap the garment you want to color'); };
   if ($('#x-few')) $('#x-few').onclick = async () => { const L = await import('./lab.js'); snap(true); const d = db.current, [, gone] = L.fewer(ui.seg); d.shot.splice(gone, 1); if (d.still) d.still = d.still.filter((k) => k !== gone).map((k) => (k > gone ? k - 1 : k)); if (d.pattern?.kind === 'photo') d.pattern = null; if (!ui.seg.palette[Number(ui.area.slice(1))]) ui.area = 'p0'; save(); keepShot(); refresh(); studio?.build(); panel(); toast('The two most alike are now one color'); };
   $$('[data-a]', body).forEach((b) => (b.onclick = () => { ui.area = b.dataset.a; ui.erase = false; panel(); }));
   $$('[data-b]', body).forEach((b) => (b.onclick = () => { ui.brush = Number(b.dataset.b); panel(); }));
-  $('[data-er]', body).onclick = () => { ui.erase = true; panel(); }; $('#x-smart').onclick = () => { ui.smart = !ui.smart; panel(); };
+  $('[data-er]', body).onclick = () => { ui.erase = true; panel(); }; $$('[data-tool]', body).forEach((b) => (b.onclick = () => { ui.tool = b.dataset.tool; panel(); }));
   if ($('[data-new]', body)) $('[data-new]', body).onclick = () => { snap(true); const d = db.current, used = worn(), c = ['#d7263d', '#f2c94c', '#2f5aa8', '#2e8b6f', '#f3a6b8', '#5b3f8c', '#f2994a', '#f3e6cf'].find((q) => !used.includes(q)) || '#2b2b2e'; d.shot.push(c); ui.seg.means.push([128, 128, 128]); ui.seg.palette.push('#808080'); ui.seg.tone = ui.seg.share = ui.seg.small = null; ui.area = 'p' + (d.shot.length - 1); ui.erase = false; save(); keepShot(); panel(); toast('Now paint the new area'); };
   $('.chip.on', body)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -1047,15 +1049,21 @@ function showPhoto() {
   new ResizeObserver(() => box.closer()).observe(box);
   const pts = new Map(); let act = null, last = null, stay = false, moved = false, pinch = null;
   const spot = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * cv.width, (e.clientY - r.top) / r.height * cv.height, cv.width / r.width]; };
+  let trail = [];
+  const striping = () => (ui.tool === 'light' || ui.tool === 'dark');
   const paint = (e) => {
     const [x, y, k] = spot(e), r = [9, 18, 34][ui.brush - 1] * k, to = ui.erase ? 255 : Number(ui.area.slice(1)), from = last || [x, y], n = Math.max(1, Math.ceil(Math.hypot(x - from[0], y - from[1]) / (r * 0.6)));
-    for (let i = 1; i <= n; i++) { const b = L.dab(ui.seg, from[0] + (x - from[0]) * i / n, from[1] + (y - from[1]) * i / n, r, to, ui.smart, stay); if (b) L.quick(cv, ui.seg, db.current.shot, b); } last = [x, y];
+    if (striping()) { // only mark the way now; the stripe is found when the finger lifts
+      const m = Math.max(1, Math.ceil(Math.hypot(x - from[0], y - from[1]) / (r * 0.35))), g = cv.getContext('2d'); for (let i = 1; i <= m; i++) trail.push([from[0] + (x - from[0]) * i / m, from[1] + (y - from[1]) * i / m]); trail.r = r;
+      g.strokeStyle = 'rgba(255,255,255,.3)'; g.lineWidth = r * 2; g.beginPath(); g.moveTo(...from); g.lineTo(x, y); g.stroke(); last = [x, y]; return;
+    }
+    for (let i = 1; i <= n; i++) { const b = L.dab(ui.seg, from[0] + (x - from[0]) * i / n, from[1] + (y - from[1]) * i / n, r, to, ui.tool === 'edges', stay); if (b) L.quick(cv, ui.seg, db.current.shot, b); } last = [x, y];
   };
   const cut = (e) => { const r = cv.getBoundingClientRect(); z.style.setProperty('--cut', Math.min(100, Math.max(0, (e.clientX - r.left) / r.width * 100)) + '%'); };
   const two = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; };
   box.onpointerdown = (e) => {
     pts.set(e.pointerId, [e.clientX, e.clientY]); try { box.setPointerCapture(e.pointerId); } catch { /* fine without */ }
-    if (pts.size === 2) { if (act === 'paint' && last) undoLab(true); act = 'pinch'; last = null; const r = box.getBoundingClientRect(); pinch = { ...two(), at: { ...at }, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; return; }
+    if (pts.size === 2) { if (act === 'paint' && last) undoLab(true); trail = []; act = 'pinch'; last = null; const r = box.getBoundingClientRect(); pinch = { ...two(), at: { ...at }, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; return; }
     if (pts.size > 1 || !ui.seg || !L) return; moved = false; last = null; act = ui.mode === 'fix' ? (ui.pick ? 'pick' : 'paint') : ui.compare ? 'cut' : 'tap'; if (act === 'paint') { const [x, y] = spot(e); stay = !ui.erase && x >= 0 && y >= 0 && x < cv.width && y < cv.height && ui.seg.alpha[Math.floor(y) * cv.width + Math.floor(x)] === 255; } // a stroke that starts on the garment stays on it if (act === 'cut') cut(e);
   };
   box.onpointermove = (e) => {
@@ -1067,7 +1075,7 @@ function showPhoto() {
   };
   box.onpointerup = box.onpointercancel = (e) => {
     if (!pts.delete(e.pointerId)) return; const was = act; if (pts.size) return; act = null;
-    if (was === 'paint') { if (!last) { if (e.type === 'pointercancel') return; snap(true); paint(e); } last = null; L.touched(ui.seg, ui.erase ? undefined : fresh()); save(); keepShot(); paintPhoto(); $('#st-undo').disabled = false; return; }
+    if (was === 'paint') { if (!last) { if (e.type === 'pointercancel') return; snap(true); paint(e); } last = null; if (trail.length) { const path = trail; trail = []; if (path.length < 3 || !trace(ui.seg, path, path.r, ui.erase ? 255 : Number(ui.area.slice(1)), ui.tool === 'dark')) toast('Swipe along a stripe to pick it out'); } L.touched(ui.seg, ui.erase ? undefined : fresh()); save(); keepShot(); paintPhoto(); $('#st-undo').disabled = false; return; }
     if (was === 'pick' && !moved && e.type !== 'pointercancel') { const [x, y] = spot(e); ui.pick = false; if (x < 0 || y < 0 || x > cv.width || y > cv.height) { panel(); return; } if (ui.seg) cv.getContext('2d').putImageData(ui.seg.orig, 0, 0); ui.undo = []; $('.photo').classList.add('busy'); setTimeout(() => readPhoto(cv, x / cv.width, y / cv.height), 60); return; }
     if (was !== 'tap' || moved || e.type === 'pointercancel' || !ui.seg) return;
     const [x, y] = spot(e), i = Math.round(y) * cv.width + Math.round(x), k = x >= 0 && y >= 0 && x < cv.width && y < cv.height && ui.seg.alpha[i] === 255 ? ui.seg.labels[i] : 255;

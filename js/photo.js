@@ -215,6 +215,11 @@ export function analyze(canvas, found) {
   const alpha = new Uint8Array(N), inside = [];
   for (let i = 0; i < N; i++) { alpha[i] = cover[i] > 0.9 ? 255 : Math.round(cover[i] * 255); if (alpha[i] === 255) inside.push(i); }
   if (inside.length < N * 0.015) return null;
+  { // small loose bits, such as gaps between locks of hair, are not part of the garment
+    const seen = new Uint8Array(N); let gone = 0;
+    for (let s = 0; s < N; s++) if (alpha[s] && !seen[s]) { const st = [s], piece = []; seen[s] = 1; while (st.length) { const i = st.pop(), x = i % W; piece.push(i); for (const j of [x && i - 1, x < W - 1 && i + 1, i - W, i + W]) if (j !== false && j >= 0 && j < N && alpha[j] && !seen[j]) { seen[j] = 1; st.push(j); } } if (piece.length < inside.length * 0.008) { for (const i of piece) alpha[i] = 0; gone++; } }
+    if (gone) { let n = 0; for (const i of inside) if (alpha[i]) inside[n++] = i; inside.length = n; }
+  }
 
   // The yarn colors: lightly blurred so single stitches and fuzz do not count as colors of their own
   const br = Math.max(1, Math.round(Math.max(W, H) / 500)), soft = new Uint8ClampedArray(N * 4);
@@ -338,9 +343,12 @@ function exact(T, seg, k, x) {
   const at = ((T.pick ||= [])[k] ||= (() => { const o = [], n = seg.labels.length, step = Math.max(1, Math.floor((T.count[k] || 1) / 4000)); for (let i = 0, c = 0; i < n; i++) if (seg.labels[i] === k && seg.alpha[i] === 255 && c++ % step === 0) o.push(i); return o; })());
   if (at.length < 20) return x.t; const vs = at.map((i) => light(T, i, x)) ; let t = x.t.slice();
   for (let it = 0; it < 12; it++) { let off = 0; t = t.map((c, a) => { let s = 0; for (const v of vs) s += toLin(lit(c, v, x.hi)); const got = fromLin(s / vs.length), miss = x.t[a] - got; off = Math.max(off, Math.abs(miss)); return Math.max(0, Math.min(255, c + miss)); }); if (off < 0.6) break; }
-  return t;
+  const w = Math.max(0, Math.min(1, (Math.min(...x.t) - 205) / 25)); return t.map((c, a) => c + (Math.min(c, x.t[a] * 0.98) - c) * w); // nearly white yarn: the lit stitches get the color and the rest is shade, or it would glow
 }
-const light = (T, i, x) => (x.f ? Math.max(-1.3, Math.min(x.f.top, (T.low[i] - x.mid) * x.gl + x.f.F[i] * x.gd + x.f.A[i])) : Math.max(-1.1, Math.min(0.7, (T.low[i] - x.mid) * x.gl + T.det[i] * x.gd)));
+const light = (T, i, x) => {
+  const v = x.f ? Math.max(-1.3, Math.min(x.f.top, (T.low[i] - x.mid) * x.gl + x.f.F[i] * x.gd + x.f.A[i])) : Math.max(-1.1, Math.min(0.7, (T.low[i] - x.mid) * x.gl + T.det[i] * x.gd));
+  return x.pale ? v + (0.08 - 0.13 * Math.log(1 + Math.exp((0.08 - v) / 0.13)) - v) * x.pale : v; // nearly white yarn: the light bends off gently, so the stitches still show
+};
 // A dark yarn shows strong contrast between stitches, a light one very little. So the contrast is scaled to suit the
 // new color; copying it straight across is what makes dark yarn look grey and blotchy when it turns cream.
 // `feel`: another kind of yarn (see feel.js, handed over as `make`); `still`: areas that are left alone.
@@ -349,7 +357,7 @@ export function recolor(canvas, seg, colors, feel, still, make) {
   const target = colors.map((c, i) => {
     if (!c || still?.includes(i) || (!f && c.toLowerCase() === seg.palette[i])) return null;
     const t = rgb(c), L = lum(t) / 255, far = Math.min(1, Math.abs(L - lum(seg.means[i]) / 255) / 0.35), fit = (want, has) => 1 - far + far * Math.max(0.08, Math.min(1.25, want / has)); // a color about as light as the old one keeps the light of the photo
-    const x = { t, L, f, hi: Math.min(0.9, (0.2 + 0.5 * L) * (f?.hi || 1)), gl: fit(0.2 - 0.14 * L, T.sl[i]), gd: fit(0.25 - 0.15 * L, T.sd[i]), mid: T.mid[i] }; x.t = exact(T, seg, i, x); return x;
+    const pale = Math.max(0, Math.min(1, (Math.min(...t) - 205) / 25)), x = { t, L, f, pale, hi: Math.min(0.9, (0.2 + 0.5 * L) * (f?.hi || 1)), gl: fit(0.2 - 0.11 * L + 0.06 * pale, T.sl[i]), gd: fit(0.25 - 0.15 * L + 0.07 * pale, T.sd[i]), mid: T.mid[i] }; x.t = exact(T, seg, i, x); return x;
   });
   if (target.every((t) => !t)) { canvas.getContext('2d').putImageData(out, 0, 0); return; }
   for (let i = 0, j = 0; i < seg.labels.length; i++, j += 4) {

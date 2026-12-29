@@ -1,6 +1,6 @@
 // Offline support: serve from cache, refresh the cache in the background.
-const CACHE = 'knitnook-v17', SCAN = 'knitnook-scan-1'; // the big label reader and photo model files are kept apart, so updates do not fetch them again
-const FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/sweater.js', 'js/garments.js', 'js/care.js', 'js/label.js', 'js/scan.js', 'js/flatten.js', 'js/symbols.js', 'js/themes.js', 'js/knits.js', 'img/yarn-card.svg', 'img/yarn-pile.svg', 'js/photo.js', 'js/lab.js', 'js/look.js', 'js/feel.js', 'js/chart.js', 'js/grid.js', 'js/pdf.js', 'js/guide.js', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs',
+const CACHE = 'knitnook-v18', SCAN = 'knitnook-scan-1'; // the big label reader and photo model files are kept apart, so updates do not fetch them again
+const FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/sweater.js', 'js/garments.js', 'js/care.js', 'js/label.js', 'js/scan.js', 'js/flatten.js', 'js/symbols.js', 'js/themes.js', 'js/knits.js', 'img/yarn-card.svg', 'img/yarn-pile.svg', 'js/photo.js', 'js/lab.js', 'js/look.js', 'js/feel.js', 'js/stripes.js', 'js/chart.js', 'js/grid.js', 'js/pdf.js', 'js/guide.js', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs',
   'fonts/fredoka.woff2', 'fonts/nunito.woff2', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
