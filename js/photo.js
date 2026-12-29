@@ -215,6 +215,14 @@ export function analyze(canvas) {
       lab[i] = b;
     }
   }
+  { // specks along the outline are background showing through, not a yarn of their own
+    const n = cents.map(() => 0); for (const i of inside) n[lab[i]]++; const main = n.indexOf(Math.max(...n)), rim = boxMean(Float32Array.from(alpha, (v) => (v ? 1 : 0)), W, H, Math.max(4, Math.round(Math.max(W, H) / 45))), seen = new Uint8Array(N);
+    for (let s = 0; s < N; s++) if (!seen[s] && lab[s] !== 255 && lab[s] !== main) {
+      const st = [s], piece = [], l = lab[s]; let deepest = 0; seen[s] = 1;
+      while (st.length) { const i = st.pop(), x = i % W; piece.push(i); if (rim[i] > deepest) deepest = rim[i]; for (const j of [x && i - 1, x < W - 1 && i + 1, i - W, i + W]) if (j !== false && j >= 0 && j < N && !seen[j] && lab[j] === l) { seen[j] = 1; st.push(j); } }
+      if (deepest < 0.97 && piece.length < inside.length * 0.0015) for (const i of piece) lab[i] = main;
+    }
+  }
   { // a face above or trousers below: a large area of its own color entirely outside the garment's main color
     const ys = cents.map(() => []); for (let j = 0; j < inside.length; j += 5) ys[lab[inside[j]]].push((inside[j] / W) | 0);
     const at = (a, p) => a[Math.min(a.length - 1, Math.floor(a.length * p))], main = ys.reduce((a, b) => (b.length > a.length ? b : a)), t = at(main, 0.01), e = at(main, 0.99);
@@ -270,18 +278,40 @@ const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const lum = (c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
 
 // Repaint the photo: each labelled area takes its new color, keeping the original light and shadow.
+// Light and shadow of the garment, separate from its color: broad shading (folds) and fine detail (stitches), and how
+// strong each is per yarn. Worked out once per photo, so recoloring stays fast while the color picker is open.
+function tones(seg) {
+  const W = seg.orig.width, H = seg.orig.height, N = W * H, d = seg.orig.data, K = seg.means.length, inn = new Float32Array(N), q = new Float32Array(N), mean = seg.means.map((m) => Math.log(lum(m) + 10));
+  for (let i = 0; i < N; i++) if (seg.labels[i] < K && seg.alpha[i]) { inn[i] = 1; q[i] = Math.log(lum([d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]) + 10) - mean[seg.labels[i]]; }
+  const r = Math.max(3, Math.round(Math.max(W, H) / 70)), a = boxMean(q, W, H, r), n = boxMean(inn, W, H, r), low = new Float32Array(N), det = new Float32Array(N), st = seg.means.map(() => [0, 0, 0, 0]);
+  for (let i = 0; i < N; i++) if (inn[i]) { low[i] = a[i] / n[i]; det[i] = q[i] - low[i]; const s = st[seg.labels[i]]; s[0]++; s[1] += low[i]; s[2] += low[i] ** 2; s[3] += det[i] ** 2; }
+  const mid = st.map((s) => s[1] / (s[0] || 1)), sl = st.map((s, k) => Math.sqrt(Math.max(1e-4, s[2] / (s[0] || 1) - mid[k] ** 2))), sd = st.map((s) => Math.sqrt(Math.max(1e-4, s[3] / (s[0] || 1))));
+  // how much of each yarn a pixel holds, softened by one pixel so motifs do not get jagged edges
+  const part = seg.means.map((_, k) => { const m = new Float32Array(N); for (let i = 0; i < N; i++) m[i] = inn[i] && seg.labels[i] === k ? 1 : 0; const b = K > 1 ? boxMean(m, W, H, 1) : m; return b; });
+  const sum = K > 1 ? boxMean(inn, W, H, 1) : inn;
+  return { inn, low, det, mid, sl, sd, part, sum };
+}
+// A dark yarn shows strong contrast between stitches, a light one very little. So the contrast is scaled to suit the
+// new color; copying it straight across is what makes dark yarn look grey and blotchy when it turns cream.
 export function recolor(canvas, seg, colors) {
-  const out = new ImageData(new Uint8ClampedArray(seg.orig.data), seg.orig.width, seg.orig.height), o = out.data;
-  const target = colors.map((c, i) => (c && c.toLowerCase() !== seg.palette[i] ? rgb(c) : null));
-  const ml = seg.means.map(lum);
-  for (let i = 0; i < seg.labels.length; i++) {
-    const k = seg.labels[i], t = target[k];
-    if (!t) continue;
-    const j = i * 4, l = lum([o[j], o[j + 1], o[j + 2]]), m = ml[k], a = seg.alpha[i] / 255;
-    let r, g, b;
-    if (l <= m) { const f = (l + 14) / (m + 14); r = t[0] * f; g = t[1] * f; b = t[2] * f; }
-    else { const f = Math.min(1, (l - m) / (256 - m)); r = t[0] + (255 - t[0]) * f; g = t[1] + (255 - t[1]) * f; b = t[2] + (255 - t[2]) * f; }
-    o[j] += (r - o[j]) * a; o[j + 1] += (g - o[j + 1]) * a; o[j + 2] += (b - o[j + 2]) * a;
+  const out = new ImageData(new Uint8ClampedArray(seg.orig.data), seg.orig.width, seg.orig.height), o = out.data, T = (seg.tone ||= tones(seg));
+  const target = colors.map((c, i) => {
+    if (!c || c.toLowerCase() === seg.palette[i]) return null;
+    const t = rgb(c), L = lum(t) / 255, fit = (want, has) => Math.max(0.08, Math.min(1.25, want / has));
+    return { t, L, gl: fit(0.2 - 0.14 * L, T.sl[i]), gd: fit(0.25 - 0.15 * L, T.sd[i]), mid: T.mid[i] };
+  });
+  if (target.every((t) => !t)) { canvas.getContext('2d').putImageData(out, 0, 0); return; }
+  for (let i = 0, j = 0; i < seg.labels.length; i++, j += 4) {
+    if (!T.inn[i]) continue;
+    let r = 0, g = 0, b = 0, w = 0;
+    for (let k = 0; k < target.length; k++) {
+      const p = T.part[k][i]; if (!p) continue; const x = target[k]; w += p;
+      if (!x) { r += o[j] * p; g += o[j + 1] * p; b += o[j + 2] * p; continue; }
+      const v = Math.max(-1, Math.min(0.5, (T.low[i] - x.mid) * x.gl + T.det[i] * x.gd - 0.07 * x.L * x.L)), e = Math.exp(v), t = x.t;
+      if (v <= 0) { r += t[0] * e * p; g += t[1] * e * p; b += t[2] * e * p; } else { const f = 1 - 1 / e; r += (t[0] + (255 - t[0]) * f * 0.7) * p; g += (t[1] + (255 - t[1]) * f * 0.7) * p; b += (t[2] + (255 - t[2]) * f * 0.7) * p; }
+    }
+    if (!w) continue; const a = seg.alpha[i] / 255;
+    o[j] += (r / w - o[j]) * a; o[j + 1] += (g / w - o[j + 1]) * a; o[j + 2] += (b / w - o[j + 2]) * a;
   }
   canvas.getContext('2d').putImageData(out, 0, 0);
 }

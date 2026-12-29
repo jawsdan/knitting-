@@ -1,14 +1,15 @@
 // Offline support: serve from cache, refresh the cache in the background.
-const CACHE = 'knitnook-v10';
-const FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/sweater.js', 'js/garments.js', 'js/knits.js', 'img/yarn-card.svg', 'img/yarn-pile.svg', 'js/photo.js', 'js/grid.js', 'js/pdf.js', 'js/guide.js', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs',
+const CACHE = 'knitnook-v11', SCAN = 'knitnook-scan-1'; // the big label reader files are kept apart, so updates do not fetch them again
+const FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/sweater.js', 'js/garments.js', 'js/care.js', 'js/label.js', 'js/scan.js', 'js/knits.js', 'img/yarn-card.svg', 'img/yarn-pile.svg', 'js/photo.js', 'js/grid.js', 'js/pdf.js', 'js/guide.js', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs',
   'fonts/fredoka.woff2', 'fonts/nunito.woff2', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(
-  caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
+  caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== SCAN).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  if (req.url.includes('/vendor/scan/')) { e.respondWith(caches.open(SCAN).then(async (c) => (await c.match(req)) || fetch(req).then((res) => { if (res.ok) c.put(req, res.clone()); return res; }))); return; }
   e.respondWith(caches.open(CACHE).then(async (cache) => {
     const hit = await cache.match(req, { ignoreSearch: true });
     const fresh = fetch(req).then((res) => { if (res.ok) cache.put(req, res.clone()); return res; }).catch(() => hit);

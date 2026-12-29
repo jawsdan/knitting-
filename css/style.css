@@ -184,6 +184,21 @@ h3 { font-size: 17px; }
 }
 .field input[type=color] { padding: 4px; height: 48px; }
 .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--moss); }
+.filled { background: #e6f5f0 !important; border-color: var(--moss) !important; }
+.busy .btn { opacity: .5; pointer-events: none; }
+#scan-c, label[for=scan-p] { gap: 8px; padding: 0 8px; } #scan-c svg, label[for=scan-p] svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.care-f { border: 1.5px solid var(--sand); border-radius: 20px; padding: 6px 14px 14px; margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.care-f legend { font-family: var(--display); font-weight: 600; font-size: 18px; padding: 0 6px; } .care-f p { margin: 0; }
+.care-l { display: flex; align-items: center; gap: 8px; }
+.care-l svg, .care svg { width: 26px; height: 26px; flex: none; fill: none; stroke: var(--green); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.care { display: flex; flex-direction: column; gap: 10px; } .care div { display: flex; align-items: center; gap: 12px; font-weight: 700; } .care p { margin: 2px 0 0; }
+.cam { background: #17120e; }
+.cam-v { flex: 1; position: relative; min-height: 0; overflow: hidden; display: grid; place-items: center; }
+.cam-v video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cam-v i { position: relative; width: 78%; max-width: 400px; aspect-ratio: 1.8; border: 3px solid var(--moss); border-radius: 24px; box-shadow: 0 0 0 100vmax rgba(20, 12, 8, .45); }
+.cam-v p { position: absolute; bottom: 14px; left: 20px; right: 20px; margin: 0; color: #fff; text-align: center; font-weight: 700; }
+.cam-f { flex: none; display: flex; gap: 10px; padding: 12px 14px calc(var(--safe-b) + 14px); background: var(--cream); }
+.cam-f input { flex: 1; min-width: 0; border: 1.5px solid var(--sand); border-radius: 14px; padding: 0 14px; min-height: 48px; background: #fff; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .counter { display: flex; align-items: center; justify-content: center; gap: 18px; }
 .counter b { font-family: var(--display); font-weight: 600; font-size: 60px; min-width: 2.2ch; text-align: center; font-variant-numeric: tabular-nums; }

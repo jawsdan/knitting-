@@ -1,5 +1,6 @@
 // Knit Nook: tabs, storage and screens. The color studio loads on demand.
 import { GARMENTS } from './garments.js';
+import { CARE, CARE_ICON, careText, hasCare, strictest, careForFiber } from './care.js';
 
 const KEY = 'knitnook.v1';
 const $ = (s, el = document) => el.querySelector(s);
@@ -15,7 +16,7 @@ const DEFAULT_DESIGN = () => ({
   zones: { body: '#f3e6cf', sleeves: '#f3e6cf', collar: '#f3e6cf', cuffs: '#f3e6cf', hem: '#f3e6cf' },
 });
 
-let db = { name: '', projects: [], yarn: [], mats: [], tools: [], patterns: [], designs: [], current: DEFAULT_DESIGN() };
+let db = { name: '', projects: [], yarn: [], mats: [], tools: [], patterns: [], designs: [], codes: {}, current: DEFAULT_DESIGN() };
 try { db = { ...db, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* start fresh */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { toast('Storage is full. Delete a saved design to make room.'); } };
 
@@ -38,6 +39,7 @@ let tab = 'home', studio = null, ui = { stash: 'yarn', q: '', sort: 'new', mode:
 
 /* ---------- icons ---------- */
 const I = {
+  code: '<svg viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8v8M11 8v8M13.500 8v8M16 8v8"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7"/></svg>',
   mix: '<svg viewBox="0 0 24 24"><path d="M4 7h3c5 0 5 10 10 10h3M4 17h3c5 0 5-10 10-10h3M17.500 4.500 20 7l-2.500 2.500M17.500 14.500 20 17l-2.500 2.500"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -82,8 +84,15 @@ function confirmTap(btn, fn) {
   });
 }
 
-function formSheet({ title, fields, value = {}, onSave, onDelete, intro = '' }) {
+const careFields = (c = {}) => `<fieldset class="care-f"><legend>How to wash it</legend><p class="muted" data-care-note>${c.guess ? 'Typical for this fiber. Check your label.' : 'Copy it from the label, or let the app read it.'}</p>${Object.entries(CARE).map(([k, [label, opts]]) => `<label class="field"><span class="care-l">${CARE_ICON[k]}${label}</span><select name="care_${k}"><option value="">Not set</option>${opts.map(([id, l]) => `<option value="${id}"${c[k] === id ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`).join('')}<input type="hidden" name="care_guess" value="${c.guess ? 1 : ''}"><button class="btn sm ghost" type="button" data-care-guess>Suggest from the fiber</button></fieldset>`;
+function putCare(form, c) {
+  for (const k in CARE) if (c[k]) form.elements['care_' + k].value = c[k];
+  form.elements.care_guess.value = c.guess ? 1 : ''; $('[data-care-note]', form).textContent = c.guess ? 'Typical for this fiber. Check your label.' : 'Read from the label. Check that it is right.';
+}
+function formSheet({ title, fields, value = {}, onSave, onDelete, intro = '', mount }) {
+  value ||= {};
   const f = fields.map((x) => {
+    if (x.type === 'care') return careFields(value.care);
     const v = value[x.key] ?? x.def ?? '';
     const input = x.type === 'select'
       ? `<select id="f-${x.key}" name="${x.key}">${x.options.map((o) => { const [k, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`
@@ -103,9 +112,16 @@ function formSheet({ title, fields, value = {}, onSave, onDelete, intro = '' }) 
       e.preventDefault();
       const o = Object.fromEntries(new FormData(e.target));
       for (const x of fields) if (x.type === 'number') o[x.key] = Number(o[x.key]) || 0;
+      if ('care_wash' in o) { o.care = {}; for (const k of [...Object.keys(CARE), 'guess']) { const v = o['care_' + k]; if (v) o.care[k] = k === 'guess' ? true : v; delete o['care_' + k]; } }
       close(); onSave(o); save(); render();
     });
     confirmTap($('[data-del]', el), () => { close(); onDelete(); save(); render(); });
+    const cg = $('[data-care-guess]', el), form = $('form', el);
+    if (cg) {
+      cg.onclick = () => { const c = careForFiber([form.elements.fiber?.value, form.elements.kind?.value, form.elements.name.value].join(' ')); if (c) putCare(form, c); else toast('Write the fiber first, for example wool or cotton'); };
+      $$('.care-f select', el).forEach((s) => (s.onchange = () => { form.elements.care_guess.value = ''; $('[data-care-note]', el).textContent = 'Set by you.'; }));
+    }
+    mount?.(el, close);
   });
 }
 
@@ -115,7 +131,7 @@ const searchBar = (ph) => `<div class="search"><label>${I.search}<input id="q" t
   <button class="sq" id="sort" aria-label="Change sort order">${I.sort}</button></div>`;
 const sorted = (list, key = 'name') => {
   const q = ui.q.trim().toLowerCase();
-  const l = list.filter((x) => !q || ['name', 'designer', 'brand', 'yarn', 'notes', 'kind', 'craft', 'weight', 'size'].some((k) => typeof x[k] === 'string' && x[k].toLowerCase().includes(q)));
+  const l = list.filter((x) => !q || ['name', 'designer', 'brand', 'yarn', 'notes', 'kind', 'craft', 'weight', 'size', 'fiber', 'shade', 'barcode'].some((k) => typeof x[k] === 'string' && x[k].toLowerCase().includes(q)));
   return ui.sort === 'az' ? l.sort((a, b) => (a[key] || '').localeCompare(b[key] || '')) : l.sort((a, b) => (b.at || 0) - (a.at || 0));
 };
 function bindSearch() {
@@ -165,7 +181,7 @@ async function shareCanvas(canvas, name) {
 
 /* ---------- stash ---------- */
 const META = {
-  yarn: { list: 'yarn', title: 'Yarn stash', one: 'yarn', amount: 'skeins', unit: () => 'skeins' },
+  yarn: { list: 'yarn', title: 'Yarn stash', one: 'yarn', amount: 'skeins', unit: (x, n = x.skeins) => (Number(n) === 1 ? 'skein' : 'skeins') },
   mats: { list: 'mats', title: 'Fabric and wool', one: 'material', amount: 'amount', unit: (x) => x.unit || 'm' },
   tools: { list: 'tools', title: 'Tools', one: 'tool' },
 };
@@ -174,23 +190,88 @@ const STASH_FIELDS = {
     { key: 'name', label: 'Name', ph: 'Soft merino', req: true }, { key: 'brand', label: 'Brand', ph: 'Who makes it?' },
     { key: 'color', label: 'Color', type: 'color', def: '#68b9ad', half: true }, { key: 'skeins', label: 'Skeins', type: 'number', def: 1, half: true },
     { key: 'weight', label: 'Weight', type: 'select', options: WEIGHTS, def: 'DK', half: true }, { key: 'meters', label: 'Meters per skein', type: 'number', half: true },
+    { key: 'grams', label: 'Grams per skein', type: 'number', half: true }, { key: 'needles', label: 'Needles', ph: '4 mm', half: true },
+    { key: 'fiber', label: 'Fiber', ph: '100% wool' }, { key: 'gauge', label: 'Gauge', ph: '22 sts = 10 cm' },
+    { key: 'shade', label: 'Color number', half: true }, { key: 'lot', label: 'Dye lot', half: true },
+    { key: 'care', type: 'care' }, { key: 'barcode', label: 'Barcode', ph: 'Scan it, or type the number' },
   ],
   mats: [
     { key: 'name', label: 'Name', ph: 'Blue linen', req: true },
     { key: 'kind', label: 'Type', type: 'select', options: ['Fabric', 'Carded wool', 'Felt', 'Thread', 'Zips and buttons', 'Other'], half: true }, { key: 'color', label: 'Color', type: 'color', def: '#7f9fe0', half: true },
     { key: 'amount', label: 'Amount', type: 'number', def: 1, half: true }, { key: 'unit', label: 'Unit', type: 'select', options: ['m', 'g', 'pcs'], half: true },
+    { key: 'fiber', label: 'Fiber', ph: '100% cotton' }, { key: 'care', type: 'care' },
   ],
   tools: [
     { key: 'name', label: 'Tool', ph: 'Bamboo needles', req: true },
     { key: 'kind', label: 'Type', type: 'select', options: ['Circular needles', 'Straight needles', 'Double-pointed', 'Crochet hook', 'Sewing machine', 'Felting needle', 'Other'], half: true }, { key: 'size', label: 'Size', ph: '4 mm / 80 cm', half: true },
   ],
 };
-function editStash(kind, x) {
+const CODE_KEYS = ['name', 'brand', 'weight', 'meters', 'grams', 'needles', 'fiber', 'gauge', 'shade', 'care']; // what a barcode remembers (not dye lot)
+const pickKeys = (o) => Object.fromEntries(CODE_KEYS.filter((k) => o[k] && (k !== 'care' || hasCare(o.care))).map((k) => [k, structuredClone(o[k])]));
+// Fills only what the person has not typed or picked. Returns how many fields were filled.
+function fillForm(form, info) {
+  let n = 0;
+  for (const [k, v] of Object.entries(info)) {
+    if (k === 'care') { if (!Object.keys(CARE).some((c) => form.elements['care_' + c].value) || (form.elements.care_guess.value && !v.guess)) { putCare(form, v); n++; } continue; }
+    const el = form.elements[k]; if (!el || !v || el.dataset.touched || el.dataset.filled || (el.value && !(k === 'weight' && !form.dataset.old))) continue;
+    el.value = v; el.dataset.filled = 1; el.classList.add('filled'); n++;
+  }
+  return n;
+}
+function editStash(kind, x, preset) {
+  const status = (el, t) => { $('#scan-s', el).textContent = t; };
   formSheet({
-    title: x ? x.name : `Add ${META[kind].one}`, value: x, fields: STASH_FIELDS[kind],
-    onSave: (o) => { if (x) Object.assign(x, o); else db[kind].push({ id: uid(), at: Date.now(), ...o }); toast('Saved'); },
-    onDelete: x ? () => { db[kind] = db[kind].filter((y) => y !== x); } : null,
+    title: x ? x.name : `Add ${META[kind].one}`, value: x || preset, fields: STASH_FIELDS[kind],
+    intro: kind === 'yarn' ? `<div class="two"><button class="btn sm" type="button" id="scan-c">${I.code}Scan barcode</button><label class="btn sm ghost" for="scan-p" role="button">${I.camera}Photo of label</label></div><input type="file" id="scan-p" accept="image/*" hidden><p class="muted" id="scan-s" role="status">${preset?.barcode ? 'New barcode. Take a photo of the label to fill in the rest. Next time the barcode is enough.' : 'Let the app fill in the form for you.'}</p>` : '',
+    mount: (el, close) => {
+      const form = $('form', el); if (x) form.dataset.old = 1;
+      form.addEventListener('input', (e) => { e.target.dataset.touched = 1; e.target.classList.remove('filled'); });
+      if (kind !== 'yarn') return;
+      const gotCode = (code) => {
+        const known = !x && db.yarn.find((y) => y.barcode === code), info = db.codes[code];
+        if (known) { close(); alreadyHave(known, code); return; }
+        form.elements.barcode.value = code;
+        status(el, info ? `Found it: ${info.name}. ${fillForm(form, info) ? 'The form is filled in.' : ''}` : 'New barcode. Take a photo of the label to fill in the rest. Next time the barcode is enough.');
+      };
+      $('#scan-c', el).onclick = () => scanBarcode(gotCode);
+      $('#scan-p', el).onchange = async (e) => {
+        const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+        el.classList.add('busy'); status(el, 'Reading the label. The first time can take a little longer…');
+        const url = URL.createObjectURL(f);
+        try {
+          const { readLabel } = await import('./scan.js'), info = await readLabel(await loadImage(url)); if (!el.isConnected) return;
+          const code = info.barcode; delete info.barcode;
+          if (code && db.codes[code]) Object.assign(info, db.codes[code]);
+          if (code && !form.elements.barcode.value) form.elements.barcode.value = code;
+          if (!info.care) { const g = careForFiber(info.fiber); if (g) info.care = g; }
+          const n = fillForm(form, info);
+          status(el, n ? `Filled in ${n} ${n === 1 ? 'field' : 'fields'}. Please check them, a photo can be misread. The other side of the label may have more.` : code ? 'Found the barcode, but no more text I could read. Try a closer, sharper photo.' : 'I could not read this one. Try closer, in good light, with the label flat.');
+        } catch { status(el, 'The label reader could not start. Check your connection the first time you use it.'); }
+        finally { URL.revokeObjectURL(url); el.classList.remove('busy'); }
+      };
+    },
+    onSave: (o) => { if (o.barcode !== undefined) { o.barcode = o.barcode.replace(/\D/g, ''); if (o.barcode.length === 12) o.barcode = '0' + o.barcode; if (o.barcode) db.codes[o.barcode] = pickKeys(o); } if (x) Object.assign(x, o); else db[kind].push({ id: uid(), at: Date.now(), ...o }); toast('Saved'); },
+    onDelete: x ? () => { for (const p of db.projects) for (const u of p.uses) if (u.id === x.id) u.care = x.care; db[kind] = db[kind].filter((y) => y !== x); } : null, // projects keep the washing advice
   });
+}
+function alreadyHave(y, code) {
+  sheet(`<h2>You already have this</h2><div class="card item"><span class="dot" style="background:${esc(y.color)}"></span><span class="txt"><b>${esc(y.name)}</b><span>${fmt(y.skeins)} ${META.yarn.unit(y)} in your stash</span></span></div>
+    <button class="btn block" data-n="1">Add 1 skein</button><button class="btn ghost block" data-new>Add as another color or dye lot</button><button class="btn ghost block" data-see>Open it</button>`, (el, close) => {
+    $('[data-n]', el).onclick = () => { y.skeins = round((Number(y.skeins) || 0) + 1); save(); close(); render(); toast(`${y.name}: ${fmt(y.skeins)} ${META.yarn.unit(y)}`); };
+    $('[data-new]', el).onclick = () => { close(); editStash('yarn', null, { ...(db.codes[code] || pickKeys(y)), barcode: code }); };
+    $('[data-see]', el).onclick = () => { close(); editStash('yarn', y); };
+  });
+}
+function scanBarcode(done) {
+  const el = document.createElement('div'); el.className = 'viewer cam'; let stop = null, open = true;
+  el.innerHTML = `<header><button class="round" data-x aria-label="Close">${I.close}</button><b>Scan barcode</b></header><div class="cam-v"><video playsinline muted></video><i></i><p id="cam-s">Hold the barcode inside the frame</p></div>
+    <form class="cam-f"><input inputmode="numeric" aria-label="Barcode number" placeholder="Or type the number" autocomplete="off"><button class="btn sm">Use</button></form>`;
+  document.body.append(el); guard();
+  const close = () => { open = false; stop?.(); el.remove(); }, use = (code) => { close(); navigator.vibrate?.(30); done(code); };
+  $('[data-x]', el).onclick = close;
+  $('form', el).onsubmit = (e) => { e.preventDefault(); const d = $('input', el).value.replace(/\D/g, ''); if (d.length < 8 || d.length > 14) { toast('A barcode has 8 to 14 digits'); return; } use(d.length === 12 ? '0' + d : d); };
+  import('./scan.js').then((s) => open && s.startCamera($('video', el), use)).then((s) => { if (open) stop = s; else s?.(); })
+    .catch((e) => { if (open) $('#cam-s', el).textContent = e?.name === 'NotAllowedError' ? 'The camera is blocked. Allow it in your browser settings, or type the number below.' : 'The camera could not start. Type the number below.'; });
 }
 const stashItem = (u) => db[u.t]?.find((x) => x.id === u.id);
 
@@ -310,11 +391,28 @@ async function summary(p) {
   x.fillStyle = '#513126'; x.textAlign = 'center';
   let fs = 70; do { x.font = `600 ${fs}px Fredoka, sans-serif`; fs -= 4; } while (x.measureText(p.name).width > W - 140 && fs > 26);
   x.fillText(p.name, W / 2, 930);
-  const total = p.counters.reduce((s, k) => s + k.n, 0), used = p.uses.filter((u) => u.taken).map((u) => `${fmt(u.taken)} ${u.t === 'yarn' ? 'skeins' : stashItem(u)?.unit || ''} ${u.name}`);
+  const total = p.counters.reduce((s, k) => s + k.n, 0), used = p.uses.filter((u) => u.taken).map((u) => `${fmt(u.taken)} ${u.t === 'yarn' ? META.yarn.unit(u, u.taken) : stashItem(u)?.unit || ''} ${u.name}`);
   const stats = [[hours(spent(p)), 'spent'], [String(total), (`${UNIT[p.craft].toLowerCase()}s`)], [new Date(p.doneAt || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }), 'finished']];
   stats.forEach(([a, b], i) => { const cx = W / 2 + (i - 1) * 310; x.font = '600 46px Fredoka, sans-serif'; x.fillStyle = '#513126'; x.fillText(a, cx, 1040); x.font = '700 32px Nunito, sans-serif'; x.fillStyle = '#2f7a66'; x.fillText(b, cx, 1088); });
   x.font = '700 32px Nunito, sans-serif'; used.slice(0, 3).forEach((t, i) => x.fillText(t.length > 55 ? t.slice(0, 54) + '…' : t, W / 2, 1170 + i * 46));
   sheet(`<h2>Summary</h2><img class="sum" src="${c.toDataURL('image/jpeg', 0.85)}" alt="Summary of ${esc(p.name)}"><button class="btn block" id="share">Share or save the image</button>`, (el) => { $('#share', el).onclick = () => shareCanvas(c, 'summary.jpg'); });
+}
+
+// The advice for a garment: what you set yourself, or the strictest of its yarns and fabrics.
+function careOf(p) {
+  if (hasCare(p.care)) return { care: p.care, own: true, from: [], missing: [] };
+  const all = p.uses.map((u) => { const x = stashItem(u); return { name: x?.name || u.name, care: x ? x.care : u.care }; });
+  return { care: strictest(all.filter((a) => hasCare(a.care)).map((a) => a.care)), from: all.filter((a) => hasCare(a.care)).map((a) => a.name), missing: all.filter((a) => !hasCare(a.care)).map((a) => a.name) };
+}
+function editCare(p) {
+  formSheet({ title: 'How to wash it', value: { name: p.name, care: careOf(p).care }, fields: [{ key: 'care', type: 'care' }], intro: '<p class="muted">This is for the finished garment and replaces the advice from your yarn.</p>',
+    mount: (el) => { $('[data-care-guess]', el).remove(); }, onSave: (o) => { p.care = o.care; }, });
+}
+function careCard(p) {
+  const { care, own, from, missing } = careOf(p);
+  if (!hasCare(care)) return `<p class="muted">${p.uses.length ? 'Add washing advice to your yarn in the stash, and it shows up here.' : 'Link your yarn under Materials and its washing advice shows up here.'}</p>`;
+  const notes = [own ? 'Set by you.' : `From ${from.join(' and ')}.${from.length > 1 ? ' The most careful advice counts.' : ''}`, missing.length && `No advice for ${missing.join(' and ')} yet.`, care.guess && 'Typical for the fiber, so check your label.'].filter(Boolean).join(' ');
+  return `<div class="card care">${Object.keys(CARE).filter((k) => care[k]).map((k) => `<div>${CARE_ICON[k]}<span>${esc(careText(k, care[k]))}</span></div>`).join('')}<p class="muted">${esc(notes)}</p></div>`;
 }
 
 function projectPage(p) {
@@ -329,7 +427,8 @@ function projectPage(p) {
       <div class="counter"><button class="minus" data-c="${c.id}" data-d="-1" aria-label="${esc(c.name)} minus 1" ${done ? 'disabled' : ''}>−</button><b>${c.n}</b><button data-c="${c.id}" data-d="1" aria-label="${esc(c.name)} plus 1" ${done ? 'disabled' : ''}>+</button></div>
       ${c.goal ? `<div class="bar"><i style="width:${Math.min(100, (c.n / c.goal) * 100)}%"></i></div>` : ''}</div>`).join('')}
     <div class="head"><h2>Materials</h2>${done ? '' : '<button class="btn sm" id="use">From stash</button>'}</div>
-    ${p.uses.length ? `<div class="list">${p.uses.map((u, i) => { const x = stashItem(u); return `<div class="card item"><span class="dot" style="background:${esc(x?.color || '#ccc')}"></span><span class="txt"><b>${esc(x?.name || u.name)}</b><span>${done ? 'used' : 'using'} ${fmt(done ? u.taken ?? u.n : u.n)} ${x ? esc(META[u.t].unit(x)) : ''}${x ? ` · ${fmt(x[META[u.t].amount])} in stash` : ' · removed from stash'}</span></span>${done ? '' : `<button class="x" data-ru="${i}" aria-label="Remove">${I.close}</button>`}</div>`; }).join('')}</div>` : `<p class="muted">${esc(p.yarn || 'Link yarn or fabric and it comes off your stash when you finish.')}</p>`}
+    ${p.uses.length ? `<div class="list">${p.uses.map((u, i) => { const x = stashItem(u); return `<div class="card item"><span class="dot" style="background:${esc(x?.color || '#ccc')}"></span><span class="txt"><b>${esc(x?.name || u.name)}</b><span>${done ? 'used' : 'using'} ${fmt(done ? u.taken ?? u.n : u.n)} ${x ? esc(META[u.t].unit(x, done ? u.taken ?? u.n : u.n)) : ''}${x ? ` · ${fmt(x[META[u.t].amount])} in stash` : ' · removed from stash'}</span></span>${done ? '' : `<button class="x" data-ru="${i}" aria-label="Remove">${I.close}</button>`}</div>`; }).join('')}</div>` : `<p class="muted">${esc(p.yarn || 'Link yarn or fabric and it comes off your stash when you finish.')}</p>`}
+    <div class="head"><h2>How to wash it</h2><button class="btn sm ghost" id="care">Edit</button></div>${careCard(p)}
     <div class="head"><h2>Photos</h2><label class="btn sm" for="ph">Add photo</label><input type="file" id="ph" accept="image/*" hidden></div>
     <div class="grid3">${p.photos.map((id) => `<button data-ph="${id}" aria-label="View photo"></button>`).join('')}</div>
     ${p.notes ? `<h2>Notes</h2><p class="notes">${esc(p.notes)}</p>` : ''}
@@ -338,7 +437,7 @@ function projectPage(p) {
   const on = (id, fn) => { const b = $('#' + id); if (b) b.onclick = fn; };
   on('back', () => go(tab)); on('edit', () => editProject(p));
   on('time', () => { toggleTimer(p); render(); }); on('undo', () => undo(p)); on('newc', () => editCounter(p));
-  on('use', () => addUse(p)); on('done', () => finish(p)); on('sum', () => summary(p)); on('reopen', () => reopen(p));
+  on('use', () => addUse(p)); on('care', () => editCare(p)); on('done', () => finish(p)); on('sum', () => summary(p)); on('reopen', () => reopen(p));
   on('pt', () => go('patterns', pt.id)); on('guide', () => openGuide(pt, p));
   $$('[data-c]').forEach((b) => (b.onclick = () => { count(p, p.counters.find((c) => c.id === b.dataset.c), Number(b.dataset.d)); render(); }));
   if (!done) $$('[data-ce]').forEach((b) => (b.onclick = () => editCounter(p, p.counters.find((c) => c.id === b.dataset.ce))));
@@ -523,10 +622,46 @@ function patternPage(p) {
   };
 }
 
+/* ---------- backup: everything in one file ---------- */
+const toText = (buf) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = rej; r.readAsDataURL(new Blob([buf])); });
+async function saveBackup() {
+  const keys = await fileOp('readonly', (st) => st.getAllKeys()), parts = [`{"app":"knitnook","v":1,"at":${Date.now()},"db":${JSON.stringify(db)},"files":{`];
+  for (const [i, k] of keys.entries()) { const v = await fileGet(k); parts.push(`${i ? ',' : ''}${JSON.stringify(k)}:${JSON.stringify(typeof v === 'string' ? { s: v } : { b: await toText(v) })}`); }
+  parts.push('}}');
+  const name = `knitnook-backup-${new Date().toISOString().slice(0, 10)}.json`, file = new File(parts, name, { type: 'application/json' });
+  db.backupAt = Date.now(); save();
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 20000);
+}
+// Reads and checks a backup before anything is replaced.
+async function readBackup(file) {
+  const o = JSON.parse(await file.text()), lists = ['projects', 'yarn', 'mats', 'tools', 'patterns', 'designs'];
+  if (o.app !== 'knitnook' || !o.db || !o.files || !lists.every((k) => Array.isArray(o.db[k]))) throw new Error('not a backup');
+  const ok = (v, k) => (v && typeof v === 'object' ? Object.entries(v).every(([a, b]) => ok(b, Array.isArray(v) ? k : a)) : !(typeof v === 'string' && (['id', 'patternId', 'photos'].includes(k) ? /[^\w-]/.test(v) : k === 'thumb' && !/^data:image\/[\w+;=,/-]+$/.test(v))));
+  if (!ok(o.db) || !Object.values(o.files).every((f) => typeof f?.s === 'string' || typeof f?.b === 'string')) throw new Error('damaged');
+  return o;
+}
+async function restoreBackup(o) {
+  const files = []; for (const [k, f] of Object.entries(o.files)) files.push([k, 's' in f ? f.s : await (await fetch('data:application/octet-stream;base64,' + f.b)).arrayBuffer()]);
+  const old = localStorage.getItem(KEY); localStorage.setItem(KEY, JSON.stringify(o.db));
+  try { await fileOp('readwrite', (st) => { const r = st.clear(); files.forEach(([k, v]) => st.put(v, k)); return r; }); } catch (e) { if (old === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, old); throw e; }
+  location.reload();
+}
+function chooseBackup(file) {
+  readBackup(file).then((o) => sheet(`<h2>Restore this backup?</h2><p class="sub">From ${esc(new Date(o.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }))}: ${o.db.projects.length} projects, ${o.db.yarn.length} yarns and ${o.db.patterns.length} patterns.</p><p>It replaces everything that is in the app on this phone now.</p><button class="btn hot block" id="b-yes">Replace everything</button><button class="btn ghost block" id="b-no">Cancel</button>`, (el, close) => {
+    $('#b-no', el).onclick = close;
+    $('#b-yes', el).onclick = (e) => { e.target.disabled = true; restoreBackup(o).catch(() => { close(); toast('There was not enough room to restore. Nothing was changed.'); }); };
+  })).catch(() => toast('That file is not a Knit Nook backup'));
+}
+
 function settings() {
   sheet(`<h2>Settings</h2><form class="stack"><label class="field">Your name<input id="f-name" name="name" value="${esc(db.name)}" placeholder="What should I call you?" autocomplete="given-name"></label>
     <button class="btn block">Save</button></form>
-    <p class="muted" style="text-align:center">Everything you add is stored on this device only.<br>To install: open the share menu and choose <b>Add to Home Screen</b>.</p>`, (el, close) => {
+    <h3>Backup</h3><p class="muted">Everything is stored on this phone only. Save a backup file now and then, for example to your cloud storage. ${db.backupAt ? `Last one: ${new Date(db.backupAt).toLocaleDateString('en-GB')}.` : 'You have not made one yet.'}</p>
+    <button class="btn sm block" id="b-save">Save a backup</button><label class="btn sm ghost block" for="b-file" role="button">Restore a backup</label><input type="file" id="b-file" accept="application/json,.json" hidden>
+    <p class="muted" style="text-align:center">To install: open the share menu and choose <b>Add to Home Screen</b>.</p>`, (el, close) => {
+    $('#b-save', el).onclick = () => saveBackup().catch(() => toast('The backup could not be made'));
+    $('#b-file', el).onchange = (e) => { const f = e.target.files[0]; if (f) chooseBackup(f); };
     $('form', el).addEventListener('submit', (e) => { e.preventDefault(); db.name = $('#f-name', el).value.trim(); save(); close(); render(); });
   });
 }
@@ -563,7 +698,7 @@ const screens = {
       <div class="seg wide">${[['yarn', 'Yarn'], ['mats', 'Fabric'], ['tools', 'Tools']].map(([s, l]) => `<button data-s="${s}" class="${s === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${k === 'yarn' ? `<div class="stats"><div><b>${fmt(skeins)}</b><span>skeins</span></div><div><b>${fmt(Math.round(meters))}</b><span>meters</span></div></div>` : ''}
       ${searchBar('Search your stash')}
-      ${list.length ? `<div class="list">${list.map((x) => `<button class="card item" data-id="${x.id}">${k === 'tools' ? `<span class="dot">${I.needle}</span>` : `<span class="dot" style="background:${esc(x.color)}"></span>`}<span class="txt"><b>${esc(x.name)}</b><span>${esc((k === 'yarn' ? [x.brand, x.weight, x.meters ? `${x.meters} m` : ''] : [x.kind, x.size]).filter(Boolean).join(' · '))}</span></span>${M.amount ? `<span class="pill ${x[M.amount] > 0 ? 'idle' : 'wip'}">${x[M.amount] > 0 ? `${fmt(x[M.amount])} ${esc(M.unit(x))}` : 'Used up'}</span>` : ''}</button>`).join('')}</div>`
+      ${list.length ? `<div class="list">${list.map((x) => `<button class="card item" data-id="${x.id}">${k === 'tools' ? `<span class="dot">${I.needle}</span>` : `<span class="dot" style="background:${esc(x.color)}"></span>`}<span class="txt"><b>${esc(x.name)}</b><span>${esc((k === 'yarn' ? [x.brand, x.weight, x.meters ? `${x.meters} m` : '', x.care?.wash === 'hand' ? 'hand wash' : ''] : [x.kind, x.size]).filter(Boolean).join(' · '))}</span></span>${M.amount ? `<span class="pill ${x[M.amount] > 0 ? 'idle' : 'wip'}">${x[M.amount] > 0 ? `${fmt(x[M.amount])} ${esc(M.unit(x))}` : 'Used up'}</span>` : ''}</button>`).join('')}</div>`
         : `<div class="dashed"><h2>${ui.q ? 'Nothing matches' : 'Nothing here yet'}</h2><button class="btn" id="add2">Add ${M.one}</button></div>`}
     </div>`;
     $('#add').onclick = () => editStash(k); if ($('#add2')) $('#add2').onclick = () => editStash(k);

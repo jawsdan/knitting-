@@ -3,11 +3,12 @@
 A companion for knitting, crochet, sewing and felting that installs on your phone like an app. Plain HTML, CSS and JavaScript, no build step.
 
 - **Projects**: several counters with goals and undo, time tracking, photos, and materials linked from your stash. Finishing a project deducts what you used and makes a summary image to share.
-- **Stash**: yarn, fabric/wool and tools.
+- **Stash**: yarn, fabric/wool and tools. **Photo of label** reads the text on a yarn label into the form, and **Scan barcode** recognizes yarn you have added before (a barcode is only a number, and there is no open yarn database to look it up in). Both run on the phone (zxing-wasm and Tesseract in `vendor/scan`).
+- **Washing**: saved with the yarn and shown on every project that uses it; the most careful advice counts.
 - **Patterns**: attach a PDF (or paste text). The guide (`js/guide.js`) splits it into steps, shows only the numbers for your size and explains abbreviations (English and Norwegian patterns). It uses fixed rules, not AI, so check it against the original. Enter how many metres a pattern needs to see what your stash covers.
 - **Studio**: choose a garment (sweaters, cardigan, vest, top, beanie, mittens, socks, scarf) and try colors on it, or tap **Show from photo** to recolor the garment in your own photo.
 
-Everything is saved on your device only (localStorage and IndexedDB).
+Everything is saved on your device only (localStorage and IndexedDB). Settings can save and restore a backup file.
 
 ## Put it on your phone
 
