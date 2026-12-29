@@ -44,3 +44,23 @@ export async function view(buf, box) {
   }
   return { pages: doc.numPages, close: () => { io.disconnect(); doc.destroy(); } };
 }
+
+// Teksten i PDF-en, linje for linje. Tom for skannede PDF-er uten tekst.
+export async function text(buf) {
+  const doc = await load(buf);
+  try {
+    const pages = [];
+    for (let n = 1; n <= doc.numPages; n++) {
+      const items = (await (await doc.getPage(n)).getTextContent()).items;
+      let out = '', y = null;
+      for (const it of items) {
+        const ny = it.transform[5];
+        if (y !== null && it.str && Math.abs(ny - y) > 3 && !out.endsWith('\n')) out += '\n';
+        out += it.str + (it.hasEOL ? '\n' : '');
+        if (it.str) y = ny;
+      }
+      pages.push(out);
+    }
+    return pages.join('\n\f');
+  } finally { doc.destroy(); }
+}

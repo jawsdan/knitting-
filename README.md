@@ -1,11 +1,13 @@
 # Knit Nook
 
-A knitting companion that installs on your phone like an app. Plain HTML, CSS and JavaScript, no build step.
+A companion for knitting, crochet, sewing and felting that installs on your phone like an app. The interface is in Norwegian. Plain HTML, CSS and JavaScript, no build step.
 
-- **Home / Stash / Projects / Patterns**: track projects with a row counter, your yarn and tools, and saved patterns. Attach a PDF to a pattern and read it inside the app.
-- **Studio**: a 3D sweater you can spin with your finger. Tap a part (body, sleeves, collar, cuffs, hem, or a stripe) and pick a color. Change fit, length and neck. Upload a photo of a sweater: its colors and stripes go onto the model, and when you recolor an area the photo itself is recolored to match (and can be saved).
+- **Prosjekter**: several counters with goals and undo, time tracking, photos, and materials linked from your stash. Finishing a project deducts what you used and makes a summary image to share.
+- **Lager**: yarn, fabric/wool and tools.
+- **Oppskrifter**: attach a PDF (or paste text). The guide (`js/guide.js`) splits it into steps, shows only the numbers for your size and explains abbreviations. It uses fixed rules, not AI, so check it against the original. Enter how many metres a pattern needs to see what your stash covers.
+- **Studio**: try colors on a 3D sweater you can spin, or recolor the garment in a photo.
 
-Everything you add is saved on your device (localStorage).
+Everything is saved on your device only (localStorage and IndexedDB).
 
 ## Put it on your phone
 

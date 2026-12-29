@@ -1,7 +1,7 @@
 {
   "name": "Knit Nook",
   "short_name": "Knit Nook",
-  "description": "Track knitting projects, your yarn stash and patterns, and design sweaters in 3D.",
+  "description": "Strikk, hekle, sy og filt: prosjekter, lager, oppskrifter og farger i 3D.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
