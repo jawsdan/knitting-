@@ -1,7 +1,7 @@
 // Offline support: serve from cache, refresh the cache in the background.
-const CACHE = 'knitnook-v5';
+const CACHE = 'knitnook-v6';
 const FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/studio.js', 'js/photo.js', 'js/grid.js', 'js/pdf.js', 'js/guide.js', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs',
-  'vendor/three.module.min.js', 'fonts/bowlby-one.woff2', 'manifest.webmanifest', 'icons/icon-192.png'];
+  'vendor/three.module.min.js', 'fonts/fredoka.woff2', 'fonts/nunito.woff2', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(

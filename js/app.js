@@ -1,38 +1,34 @@
-// Knit Nook: faner, lagring og skjermer. 3D-studioet lastes ved behov.
+// Knit Nook: tabs, storage and screens. The 3D studio loads on demand.
 const KEY = 'knitnook.v1';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const round = (n) => Math.round(n * 100) / 100;
-const fmt = (n) => String(round(Number(n) || 0)).replace('.', ',');
+const fmt = (n) => String(round(Number(n) || 0));
 
 const DEFAULT_DESIGN = () => ({
   fit: 'regular', length: 'regular', neck: 'crew', pattern: null,
-  zones: { body: '#7f9fe0', sleeves: '#7f9fe0', collar: '#7f9fe0', cuffs: '#7f9fe0', hem: '#7f9fe0' },
+  zones: { body: '#f3e6cf', sleeves: '#f3e6cf', collar: '#f3e6cf', cuffs: '#f3e6cf', hem: '#f3e6cf' },
 });
 
 let db = { name: '', projects: [], yarn: [], mats: [], tools: [], patterns: [], designs: [], current: DEFAULT_DESIGN() };
-try { db = { ...db, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* start på nytt */ }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { toast('Lagringen er full. Slett et lagret design for å få plass.'); } };
+try { db = { ...db, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* start fresh */ }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { toast('Storage is full. Delete a saved design to make room.'); } };
 
-// Lagrede verdier er på engelsk (gamle data virker fortsatt). Dette er det som vises.
-const NO = {
-  Knitting: 'Strikking', Crochet: 'Hekling', Sewing: 'Sying', Felting: 'Filting og toving', Other: 'Annet',
-  'In progress': 'I gang', Planned: 'Planlagt', Finished: 'Ferdig',
-  Unspecified: 'Ikke satt', Beginner: 'Nybegynner', Easy: 'Lett', Intermediate: 'Middels', Advanced: 'Avansert', Expert: 'Ekspert',
-  Sweater: 'Genser', Cardigan: 'Jakke', Top: 'Topp', Dress: 'Kjole', Skirt: 'Skjørt', Trousers: 'Bukse', Hat: 'Lue', Socks: 'Sokker', Scarf: 'Skjerf', 'Scarf or shawl': 'Skjerf eller sjal', Mittens: 'Votter', Blanket: 'Teppe', Bag: 'Veske', Toy: 'Leke eller figur', Home: 'Til hjemmet', Picture: 'Bilde',
-  'Circular needles': 'Rundpinne', 'Straight needles': 'Rette pinner', 'Double-pointed': 'Strømpepinner', 'Crochet hook': 'Heklenål', 'Sewing machine': 'Symaskin', 'Felting needle': 'Filtenål',
-};
-const no = (x) => NO[x] || x || '';
 const CRAFTS = ['Knitting', 'Crochet', 'Sewing', 'Felting', 'Other'];
-const UNIT = { Knitting: 'Rad', Crochet: 'Omgang', Sewing: 'Steg', Felting: 'Steg', Other: 'Steg' };
+const UNIT = { Knitting: 'Row', Crochet: 'Round', Sewing: 'Step', Felting: 'Step', Other: 'Step' };
 const WEIGHTS = ['Lace', 'Fingering', 'Sport', 'DK', 'Worsted', 'Aran', 'Bulky'];
 
-for (const p of db.projects) { // eldre prosjekter hadde bare ett tall
-  p.counters ||= [{ id: uid(), name: UNIT[p.craft] || 'Rad', n: p.rows || 0, goal: 0 }];
+// Bring older saved data up to date.
+const RENAMED = { Rad: 'Row', Omgang: 'Round', Steg: 'Step', Stoff: 'Fabric', 'Kardet ull': 'Carded wool', Filt: 'Felt', 'Tråd': 'Thread', 'Glidelås og knapper': 'Zips and buttons', Annet: 'Other', stk: 'pcs' };
+for (const p of db.projects) {
+  p.counters ||= [{ id: uid(), name: UNIT[p.craft] || 'Row', n: p.rows || 0, goal: 0 }];
   p.uses ||= []; p.photos ||= []; p.log ||= []; p.ms ||= 0;
+  for (const c of p.counters) c.name = RENAMED[c.name] || c.name;
 }
+for (const m of db.mats) { m.kind = RENAMED[m.kind] || m.kind; m.unit = RENAMED[m.unit] || m.unit; }
+if (!db.current.pattern && Object.values(db.current.zones).every((c) => c === '#7f9fe0')) db.current = DEFAULT_DESIGN();
 
 const view = $('#view');
 let tab = 'home', studio = null, ui = { stash: 'yarn', q: '', sort: 'new', mode: 'colors', area: 'body', photo: null, open: null, filter: 'all' };
@@ -50,14 +46,14 @@ const I = {
   sort: '<svg viewBox="0 0 24 24"><path d="M8 5v14m0 0-3-3m3 3 3-3M16 19V5m0 0-3 3m3-3 3 3"/></svg>',
   save: '<svg viewBox="0 0 24 24"><path d="M6 4h12v17l-6-4-6 4z"/></svg>',
   reset: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.800M4 4v5h5"/></svg>',
-  yarn: '<svg viewBox="0 0 64 64"><circle cx="30" cy="30" r="22" fill="#d9603b"/><g fill="none" stroke="#8f2d1c" stroke-width="2.6" stroke-linecap="round"><path d="M12 22c12-8 30-8 40 2M9 32c14-9 34-8 43 3M12 42c12-8 28-7 37 1M22 10c-6 12-5 30 4 41M34 8c-7 13-6 31 3 43M45 13c-6 10-5 26 2 35"/><path d="M40 50c6 6 14 8 20 4"/></g></svg>',
-  sweater: '<svg viewBox="0 0 64 64"><path d="M24 8c2 3 5 5 8 5s6-2 8-5l16 8-5 14-6-2v28H19V28l-6 2-5-14z" fill="#7f9fe0" stroke="#4c66a8" stroke-width="2.5" stroke-linejoin="round"/><path d="M19 50h26M24 8c2 5 5 7 8 7s6-2 8-7" fill="none" stroke="#4c66a8" stroke-width="2.5"/></svg>',
+  yarn: '<svg viewBox="0 0 64 64"><circle cx="30" cy="30" r="22" fill="#f3e6cf"/><g fill="none" stroke="#a5835c" stroke-width="2.6" stroke-linecap="round"><path d="M12 22c12-8 30-8 40 2M9 32c14-9 34-8 43 3M12 42c12-8 28-7 37 1M22 10c-6 12-5 30 4 41M34 8c-7 13-6 31 3 43M45 13c-6 10-5 26 2 35"/><path d="M40 50c6 6 14 8 20 4"/></g></svg>',
+  sweater: '<svg viewBox="0 0 64 64"><path d="M24 8c2 3 5 5 8 5s6-2 8-5l16 8-5 14-6-2v28H19V28l-6 2-5-14z" fill="#f3e6cf" stroke="#8a6a48" stroke-width="2.5" stroke-linejoin="round"/><path d="M19 50h26M24 8c2 5 5 7 8 7s6-2 8-7" fill="none" stroke="#8a6a48" stroke-width="2.5"/></svg>',
   needle: '<svg viewBox="0 0 24 24"><path d="m4 20 13-13 1.5 1.5-13 13zM18 3a2 2 0 1 1 3 3 2 2 0 0 1-3-3z"/></svg>',
   folder: '<svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   book: '<svg viewBox="0 0 24 24"><path d="M11 6.500C9 5 6 4.5 3 5v13c3-.5 6 0 8 1.500zm2 0C15 5 18 4.5 21 5v13c-3-.5-6 0-8 1.500z"/></svg>',
 };
 
-/* ---------- hjelpere ---------- */
+/* ---------- helpers ---------- */
 let toastT;
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('on');
@@ -72,11 +68,11 @@ function sheet(html, mount) {
   mount?.($('.sheet', root), close);
   return close;
 }
-// Første trykk ber om bekreftelse, andre utfører.
+// The first tap asks for confirmation, the second one acts.
 function confirmTap(btn, fn) {
   btn?.addEventListener('click', () => {
     if (btn.dataset.sure) { fn(); return; }
-    const old = btn.innerHTML; btn.dataset.sure = 1; btn.textContent = 'Trykk igjen for å bekrefte';
+    const old = btn.innerHTML; btn.dataset.sure = 1; btn.textContent = 'Tap again to confirm';
     setTimeout(() => { if (btn.isConnected) { delete btn.dataset.sure; btn.innerHTML = old; } }, 3500);
   });
 }
@@ -85,7 +81,7 @@ function formSheet({ title, fields, value = {}, onSave, onDelete, intro = '' }) 
   const f = fields.map((x) => {
     const v = value[x.key] ?? x.def ?? '';
     const input = x.type === 'select'
-      ? `<select id="f-${x.key}" name="${x.key}">${x.options.map((o) => { const [k, l] = Array.isArray(o) ? o : [o, no(o)]; return `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`
+      ? `<select id="f-${x.key}" name="${x.key}">${x.options.map((o) => { const [k, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`
       : x.type === 'textarea'
         ? `<textarea id="f-${x.key}" name="${x.key}" rows="3" placeholder="${esc(x.ph || '')}">${esc(v)}</textarea>`
         : `<input id="f-${x.key}" name="${x.key}" type="${x.type || 'text'}" value="${esc(v)}" placeholder="${esc(x.ph || '')}" ${x.req ? 'required' : ''} ${x.type === 'number' ? 'min="0" step="any" inputmode="decimal"' : ''} autocomplete="off">`;
@@ -96,8 +92,8 @@ function formSheet({ title, fields, value = {}, onSave, onDelete, intro = '' }) 
     if (fields[i].half && fields[i + 1]?.half) { out.push(`<div class="two">${f[i]}${f[i + 1]}</div>`); i++; } else out.push(f[i]);
   }
   sheet(`<h2>${esc(title)}</h2>${intro}<form class="stack">${out.join('')}
-    <button class="btn block" type="submit">Lagre</button>
-    ${onDelete ? '<button class="btn sm danger block" type="button" data-del>Slett</button>' : ''}</form>`, (el, close) => {
+    <button class="btn block" type="submit">Save</button>
+    ${onDelete ? '<button class="btn sm danger block" type="button" data-del>Delete</button>' : ''}</form>`, (el, close) => {
     $('form', el).addEventListener('submit', (e) => {
       e.preventDefault();
       const o = Object.fromEntries(new FormData(e.target));
@@ -108,23 +104,23 @@ function formSheet({ title, fields, value = {}, onSave, onDelete, intro = '' }) 
   });
 }
 
-const greeting = () => { const h = new Date().getHours(); return h < 5 ? 'God natt' : h < 12 ? 'God morgen' : h < 18 ? 'God dag' : 'God kveld'; };
-const statusPill = (s) => `<span class="pill ${s === 'In progress' ? 'wip' : s === 'Finished' ? '' : 'idle'}">${esc(no(s))}</span>`;
+const greeting = () => { const h = new Date().getHours(); return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
+const statusPill = (s) => `<span class="pill ${s === 'In progress' ? 'wip' : s === 'Finished' ? '' : 'idle'}">${esc(s)}</span>`;
 const searchBar = (ph) => `<div class="search"><label>${I.search}<input id="q" type="search" placeholder="${ph}" value="${esc(ui.q)}" aria-label="${ph}"></label>
-  <button class="sq" id="sort" aria-label="Bytt sortering">${I.sort}</button></div>`;
+  <button class="sq" id="sort" aria-label="Change sort order">${I.sort}</button></div>`;
 const sorted = (list, key = 'name') => {
   const q = ui.q.trim().toLowerCase();
-  const l = list.filter((x) => !q || ['name', 'designer', 'brand', 'yarn', 'notes', 'kind', 'craft', 'weight', 'size'].some((k) => typeof x[k] === 'string' && `${x[k]} ${no(x[k])}`.toLowerCase().includes(q)));
-  return ui.sort === 'az' ? l.sort((a, b) => (a[key] || '').localeCompare(b[key] || '', 'no')) : l.sort((a, b) => (b.at || 0) - (a.at || 0));
+  const l = list.filter((x) => !q || ['name', 'designer', 'brand', 'yarn', 'notes', 'kind', 'craft', 'weight', 'size'].some((k) => typeof x[k] === 'string' && x[k].toLowerCase().includes(q)));
+  return ui.sort === 'az' ? l.sort((a, b) => (a[key] || '').localeCompare(b[key] || '')) : l.sort((a, b) => (b.at || 0) - (a.at || 0));
 };
 function bindSearch() {
   const q = $('#q');
   q?.addEventListener('input', () => { ui.q = q.value; const pos = q.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); });
-  $('#sort')?.addEventListener('click', () => { ui.sort = ui.sort === 'new' ? 'az' : 'new'; toast(ui.sort === 'new' ? 'Nyeste først' : 'A til Å'); render(); });
+  $('#sort')?.addEventListener('click', () => { ui.sort = ui.sort === 'new' ? 'az' : 'new'; toast(ui.sort === 'new' ? 'Newest first' : 'A to Z'); render(); });
 }
 const chips = (opts, cur, attr) => `<div class="scroller flush">${opts.map(([k, l]) => `<button class="chip ${k === cur ? 'on' : ''}" data-${attr}="${k}">${esc(l)}</button>`).join('')}</div>`;
 
-/* ---------- filer (PDF, tekst og bilder ligger i IndexedDB) ---------- */
+/* ---------- files (PDFs, text and photos live in IndexedDB) ---------- */
 const idb = () => new Promise((res, rej) => {
   const r = indexedDB.open('knitnook', 1);
   r.onupgradeneeded = () => r.result.createObjectStore('files');
@@ -153,47 +149,47 @@ async function addPhoto(p, file) {
     const id = 'img-' + uid();
     await filePut(id, await shrink(file, 1400)); p.photos.push(id);
     p.thumb = await shrink(file, 160, 0.7); save(); return true;
-  } catch { toast('Bildet kunne ikke lagres'); return false; }
+  } catch { toast('The photo could not be saved'); return false; }
 }
 async function shareCanvas(canvas, name) {
   const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.92)), file = new File([blob], name, { type: 'image/jpeg' });
-  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch { /* avbrutt */ } return; }
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch { /* cancelled */ } return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
-/* ---------- lager ---------- */
+/* ---------- stash ---------- */
 const META = {
-  yarn: { list: 'yarn', title: 'Mitt garn', one: 'garn', amount: 'skeins', unit: () => 'nøster' },
-  mats: { list: 'mats', title: 'Stoff og ull', one: 'materiale', amount: 'amount', unit: (x) => x.unit || 'm' },
-  tools: { list: 'tools', title: 'Mine verktøy', one: 'verktøy' },
+  yarn: { list: 'yarn', title: 'Yarn stash', one: 'yarn', amount: 'skeins', unit: () => 'skeins' },
+  mats: { list: 'mats', title: 'Fabric and wool', one: 'material', amount: 'amount', unit: (x) => x.unit || 'm' },
+  tools: { list: 'tools', title: 'Tools', one: 'tool' },
 };
 const STASH_FIELDS = {
   yarn: [
-    { key: 'name', label: 'Navn', ph: 'Myk merino', req: true }, { key: 'brand', label: 'Merke', ph: 'Sandnes Garn' },
-    { key: 'color', label: 'Farge', type: 'color', def: '#b8434a', half: true }, { key: 'skeins', label: 'Antall nøster', type: 'number', def: 1, half: true },
-    { key: 'weight', label: 'Tykkelse', type: 'select', options: WEIGHTS, def: 'DK', half: true }, { key: 'meters', label: 'Meter per nøste', type: 'number', half: true },
+    { key: 'name', label: 'Name', ph: 'Soft merino', req: true }, { key: 'brand', label: 'Brand', ph: 'Who makes it?' },
+    { key: 'color', label: 'Color', type: 'color', def: '#93ab6b', half: true }, { key: 'skeins', label: 'Skeins', type: 'number', def: 1, half: true },
+    { key: 'weight', label: 'Weight', type: 'select', options: WEIGHTS, def: 'DK', half: true }, { key: 'meters', label: 'Meters per skein', type: 'number', half: true },
   ],
   mats: [
-    { key: 'name', label: 'Navn', ph: 'Blå lin', req: true },
-    { key: 'kind', label: 'Type', type: 'select', options: ['Stoff', 'Kardet ull', 'Filt', 'Tråd', 'Glidelås og knapper', 'Annet'], half: true }, { key: 'color', label: 'Farge', type: 'color', def: '#7f9fe0', half: true },
-    { key: 'amount', label: 'Mengde', type: 'number', def: 1, half: true }, { key: 'unit', label: 'Enhet', type: 'select', options: ['m', 'g', 'stk'], half: true },
+    { key: 'name', label: 'Name', ph: 'Blue linen', req: true },
+    { key: 'kind', label: 'Type', type: 'select', options: ['Fabric', 'Carded wool', 'Felt', 'Thread', 'Zips and buttons', 'Other'], half: true }, { key: 'color', label: 'Color', type: 'color', def: '#7f9fe0', half: true },
+    { key: 'amount', label: 'Amount', type: 'number', def: 1, half: true }, { key: 'unit', label: 'Unit', type: 'select', options: ['m', 'g', 'pcs'], half: true },
   ],
   tools: [
-    { key: 'name', label: 'Verktøy', ph: 'Bambuspinner', req: true },
-    { key: 'kind', label: 'Type', type: 'select', options: ['Circular needles', 'Straight needles', 'Double-pointed', 'Crochet hook', 'Sewing machine', 'Felting needle', 'Other'], half: true }, { key: 'size', label: 'Størrelse', ph: '4 mm / 80 cm', half: true },
+    { key: 'name', label: 'Tool', ph: 'Bamboo needles', req: true },
+    { key: 'kind', label: 'Type', type: 'select', options: ['Circular needles', 'Straight needles', 'Double-pointed', 'Crochet hook', 'Sewing machine', 'Felting needle', 'Other'], half: true }, { key: 'size', label: 'Size', ph: '4 mm / 80 cm', half: true },
   ],
 };
 function editStash(kind, x) {
   formSheet({
-    title: x ? x.name : `Legg til ${META[kind].one}`, value: x, fields: STASH_FIELDS[kind],
-    onSave: (o) => { if (x) Object.assign(x, o); else db[kind].push({ id: uid(), at: Date.now(), ...o }); toast('Lagret'); },
+    title: x ? x.name : `Add ${META[kind].one}`, value: x, fields: STASH_FIELDS[kind],
+    onSave: (o) => { if (x) Object.assign(x, o); else db[kind].push({ id: uid(), at: Date.now(), ...o }); toast('Saved'); },
     onDelete: x ? () => { db[kind] = db[kind].filter((y) => y !== x); } : null,
   });
 }
 const stashItem = (u) => db[u.t]?.find((x) => x.id === u.id);
 
-// Holder lageret til denne oppskriften? null = oppskriften mangler tall å regne med.
+// Does the stash cover this pattern? null = the pattern has no amounts to compare.
 function match(pt) {
   const need = Number(pt.meters) || 0, fab = Number(pt.fabric) || 0;
   if (!need && !fab) return null;
@@ -201,20 +197,20 @@ function match(pt) {
   if (need) {
     const c = db.yarn.filter((y) => (!pt.weight || y.weight === pt.weight) && y.meters > 0 && y.skeins > 0).map((y) => ({ y, m: y.meters * y.skeins })).sort((a, b) => a.m - b.m);
     const one = c.find((x) => x.m >= need), sum = c.reduce((s, x) => s + x.m, 0);
-    if (one) { best = one.y; msg.push(`Du har nok ${one.y.name} (${fmt(one.m)} av ${fmt(need)} m)`); }
-    else { ok = false; msg.push(sum >= need ? 'Du har nok garn til sammen, men ikke nok av ett og samme' : `Du mangler ${fmt(need - sum)} m garn${pt.weight ? ` i ${pt.weight}` : ''}`); }
+    if (one) { best = one.y; msg.push(`You have enough ${one.y.name} (${fmt(one.m)} of ${fmt(need)} m)`); }
+    else { ok = false; msg.push(sum >= need ? 'You have enough yarn in total, but not enough of any single one' : `You need ${fmt(need - sum)} m more ${pt.weight ? `${pt.weight} ` : ''}yarn`); }
   }
   if (fab) {
-    const top = db.mats.filter((m) => m.kind === 'Stoff' && m.unit === 'm').sort((a, b) => b.amount - a.amount)[0];
-    if (top && top.amount >= fab) msg.push(`Du har nok ${top.name}`); else { ok = false; msg.push(`Du mangler ${fmt(fab - (top?.amount || 0))} m stoff`); }
+    const top = db.mats.filter((m) => m.kind === 'Fabric' && m.unit === 'm').sort((a, b) => b.amount - a.amount)[0];
+    if (top && top.amount >= fab) msg.push(`You have enough ${top.name}`); else { ok = false; msg.push(`You need ${fmt(fab - (top?.amount || 0))} m more fabric`); }
   }
   return { ok, best, text: msg.join('. ') };
 }
 
-/* ---------- prosjekter ---------- */
+/* ---------- projects ---------- */
 const spent = (p) => (p.ms || 0) + (p.started ? Date.now() - p.started : 0);
 const clock = (ms) => { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600); return `${h}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
-const hours = (ms) => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} t ${m % 60} min`; };
+const hours = (ms) => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 const stopTimer = (p) => { if (p.started) { p.ms = spent(p); p.started = 0; } };
 function toggleTimer(p) {
   if (p.started) stopTimer(p); else { db.projects.forEach(stopTimer); p.started = Date.now(); }
@@ -223,39 +219,39 @@ function toggleTimer(p) {
 function count(p, c, d) {
   const to = Math.max(0, c.n + d); if (to === c.n) return;
   p.log = [...(p.log || []).slice(-49), { c: c.id, n: c.n }]; c.n = to; save(); navigator.vibrate?.(8);
-  if (c.goal && to === c.goal && d > 0) toast(`${c.name}: målet på ${c.goal} er nådd!`);
+  if (c.goal && to === c.goal && d > 0) toast(`${c.name}: you reached your goal of ${c.goal}!`);
 }
 function undo(p) {
   const l = p.log.pop(), c = l && p.counters.find((x) => x.id === l.c);
-  if (!c) { toast('Ingenting å angre'); return; }
-  c.n = l.n; save(); render(); toast(`${c.name} er tilbake på ${c.n}`);
+  if (!c) { toast('Nothing to undo'); return; }
+  c.n = l.n; save(); render(); toast(`${c.name} is back to ${c.n}`);
 }
 
 function editProject(p, preset = {}) {
-  const pats = [['', 'Ingen'], ...db.patterns.map((x) => [x.id, x.name])];
+  const pats = [['', 'None'], ...db.patterns.map((x) => [x.id, x.name])];
   formSheet({
-    title: p ? 'Rediger prosjekt' : 'Nytt prosjekt', value: p || { status: 'In progress', ...preset },
+    title: p ? 'Edit project' : 'New project', value: p || { status: 'In progress', ...preset },
     fields: [
-      { key: 'name', label: 'Navn', ph: 'Blå raglangenser', req: true },
-      { key: 'craft', label: 'Håndverk', type: 'select', options: CRAFTS, half: true },
+      { key: 'name', label: 'Name', ph: 'Blue raglan sweater', req: true },
+      { key: 'craft', label: 'Craft', type: 'select', options: CRAFTS, half: true },
       { key: 'status', label: 'Status', type: 'select', options: p?.status === 'Finished' ? ['Finished'] : ['In progress', 'Planned'], half: true },
-      { key: 'patternId', label: 'Oppskrift', type: 'select', options: pats },
-      { key: 'recipient', label: 'Til hvem', ph: 'Meg selv', half: true }, { key: 'due', label: 'Frist', type: 'date', half: true },
-      { key: 'needles', label: 'Pinner, nål eller verktøy', ph: '4 mm rundpinne' },
-      { key: 'notes', label: 'Notater', type: 'textarea', ph: 'Strikkefasthet, størrelse, endringer…' },
+      { key: 'patternId', label: 'Pattern', type: 'select', options: pats },
+      { key: 'recipient', label: 'Who is it for?', ph: 'Me', half: true }, { key: 'due', label: 'Due date', type: 'date', half: true },
+      { key: 'needles', label: 'Needles, hook or tools', ph: '4 mm circular' },
+      { key: 'notes', label: 'Notes', type: 'textarea', ph: 'Gauge, size, changes…' },
     ],
     onSave: (o) => {
-      if (p) { Object.assign(p, o); toast('Lagret'); return; }
+      if (p) { Object.assign(p, o); toast('Saved'); return; }
       const n = { id: uid(), at: Date.now(), ms: 0, uses: [], photos: [], log: [], ...preset, ...o, counters: [{ id: uid(), name: UNIT[o.craft], n: 0, goal: 0 }] };
-      db.projects.push(n); go('projects', n.id); toast('Prosjektet er lagt til');
+      db.projects.push(n); go('projects', n.id); toast('Project added');
     },
     onDelete: p ? () => { p.photos.forEach(fileDel); db.projects = db.projects.filter((x) => x !== p); go('projects'); } : null,
   });
 }
 function editCounter(p, c) {
   formSheet({
-    title: c ? c.name : 'Ny teller', value: c,
-    fields: [{ key: 'name', label: 'Navn', ph: 'Erme, mønsterrapport…', req: true }, { key: 'n', label: 'Står på', type: 'number', def: 0, half: true }, { key: 'goal', label: 'Mål (valgfritt)', type: 'number', half: true }],
+    title: c ? c.name : 'New counter', value: c,
+    fields: [{ key: 'name', label: 'Name', ph: 'Sleeve, pattern repeat…', req: true }, { key: 'n', label: 'Now at', type: 'number', def: 0, half: true }, { key: 'goal', label: 'Goal (optional)', type: 'number', half: true }],
     onSave: (o) => {
       o.n = Math.round(o.n); o.goal = Math.round(o.goal);
       if (!c) p.counters.push({ id: uid(), ...o });
@@ -266,19 +262,19 @@ function editCounter(p, c) {
 }
 function addUse(p) {
   const free = ['yarn', 'mats'].flatMap((t) => db[t].filter((x) => !p.uses.some((u) => u.id === x.id)).map((x) => [`${t}:${x.id}`, `${x.name} (${fmt(x[META[t].amount])} ${META[t].unit(x)})`]));
-  if (!free.length) { toast('Legg inn garn eller stoff i lageret først'); return; }
+  if (!free.length) { toast('Add yarn or fabric to your stash first'); return; }
   formSheet({
-    title: 'Hent fra lageret', fields: [{ key: 'ref', label: 'Materiale', type: 'select', options: free }, { key: 'n', label: 'Hvor mye regner du med å bruke?', type: 'number', def: 1 }],
+    title: 'Add from stash', fields: [{ key: 'ref', label: 'Material', type: 'select', options: free }, { key: 'n', label: 'How much do you expect to use?', type: 'number', def: 1 }],
     onSave: (o) => { const [t, id] = o.ref.split(':'); p.uses.push({ t, id, n: o.n, name: stashItem({ t, id }).name }); },
   });
 }
 function finish(p) {
   stopTimer(p); save();
-  const rows = p.uses.map((u, i) => { const x = stashItem(u); return x ? `<label class="field">${esc(x.name)}: brukt (${esc(META[u.t].unit(x))}, du har ${fmt(x[META[u.t].amount])})<input name="u${i}" type="number" min="0" step="any" inputmode="decimal" value="${u.n}"></label>` : ''; }).join('');
-  sheet(`<h2>Ferdig!</h2><p class="sub">${esc(p.name)}</p><form class="stack">
-    <label class="attach" for="f-photo">${I.camera}<span id="ph-l">Legg til bilde av resultatet</span></label><input type="file" id="f-photo" accept="image/*" hidden>
-    ${rows ? `<p class="muted">Dette trekkes fra lageret ditt:</p>${rows}` : '<p class="muted">Ingen materialer er koblet til prosjektet, så lageret endres ikke.</p>'}
-    <button class="btn block">Fullfør prosjektet</button></form>`, (el, close) => {
+  const rows = p.uses.map((u, i) => { const x = stashItem(u); return x ? `<label class="field">${esc(x.name)}: used (${esc(META[u.t].unit(x))}, you have ${fmt(x[META[u.t].amount])})<input name="u${i}" type="number" min="0" step="any" inputmode="decimal" value="${u.n}"></label>` : ''; }).join('');
+  sheet(`<h2>All done!</h2><p class="sub">${esc(p.name)}</p><form class="stack">
+    <label class="attach" for="f-photo">${I.camera}<span id="ph-l">Add a photo of the result</span></label><input type="file" id="f-photo" accept="image/*" hidden>
+    ${rows ? `<p class="muted">This comes off your stash:</p>${rows}` : '<p class="muted">No materials are linked to this project, so your stash stays the same.</p>'}
+    <button class="btn block">Finish project</button></form>`, (el, close) => {
     let file = null;
     $('#f-photo', el).onchange = (e) => { file = e.target.files[0] || file; if (file) $('#ph-l', el).textContent = file.name; };
     $('form', el).onsubmit = async (e) => {
@@ -292,46 +288,46 @@ function finish(p) {
     };
   });
 }
-function reopen(p) { // materialene legges tilbake, så de ikke trekkes to ganger
+function reopen(p) { // materials go back, so they are never deducted twice
   p.uses.forEach((u) => { const x = stashItem(u); if (x && u.taken) x[META[u.t].amount] = round(x[META[u.t].amount] + u.taken); delete u.taken; });
-  p.status = 'In progress'; delete p.doneAt; save(); render(); toast('Prosjektet er åpnet igjen, og materialene er tilbake på lageret');
+  p.status = 'In progress'; delete p.doneAt; save(); render(); toast('Project reopened. The materials are back in your stash.');
 }
 async function summary(p) {
   const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H;
-  const x = c.getContext('2d'); await document.fonts.load('60px "Bowlby One"').catch(() => {});
-  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#b5d6f7'); g.addColorStop(0.6, '#f7ebe4'); x.fillStyle = g; x.fillRect(0, 0, W, H);
-  let img = null; try { const last = p.photos.at(-1); if (last) img = await loadImage(await fileGet(last)); } catch { /* uten bilde */ }
-  x.save(); x.beginPath(); x.roundRect(60, 60, W - 120, 760, 48); x.clip();
+  const x = c.getContext('2d'); await Promise.all([document.fonts.load('600 60px Fredoka'), document.fonts.load('700 32px Nunito')]).catch(() => {});
+  x.fillStyle = '#dfe8c6'; x.fillRect(0, 0, W, H); x.fillStyle = '#fffaf0'; x.beginPath(); x.roundRect(40, 40, W - 80, H - 80, 64); x.fill();
+  let img = null; try { const last = p.photos.at(-1); if (last) img = await loadImage(await fileGet(last)); } catch { /* no photo */ }
+  x.save(); x.beginPath(); x.roundRect(72, 72, W - 144, 748, 44); x.clip();
   if (img) { const s = Math.max((W - 120) / img.width, 760 / img.height), w = img.width * s, h = img.height * s; x.drawImage(img, W / 2 - w / 2, 440 - h / 2, w, h); }
-  else { x.fillStyle = '#f3b8b8'; x.fillRect(60, 60, W - 120, 760); x.drawImage(await loadImage('data:image/svg+xml,' + encodeURIComponent(I.yarn.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="420"'))), W / 2 - 210, 230, 420, 420); }
+  else { x.fillStyle = '#c6d4a3'; x.fillRect(60, 60, W - 120, 760); x.drawImage(await loadImage('data:image/svg+xml,' + encodeURIComponent(I.yarn.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="420"'))), W / 2 - 210, 230, 420, 420); }
   x.restore();
-  x.fillStyle = '#6b1d22'; x.textAlign = 'center';
-  let fs = 70; do { x.font = `${fs}px "Bowlby One", sans-serif`; fs -= 4; } while (x.measureText(p.name).width > W - 140 && fs > 26);
+  x.fillStyle = '#4b3626'; x.textAlign = 'center';
+  let fs = 70; do { x.font = `600 ${fs}px Fredoka, sans-serif`; fs -= 4; } while (x.measureText(p.name).width > W - 140 && fs > 26);
   x.fillText(p.name, W / 2, 930);
-  const total = p.counters.reduce((s, k) => s + k.n, 0), used = p.uses.filter((u) => u.taken).map((u) => `${fmt(u.taken)} ${u.t === 'yarn' ? 'nøster' : stashItem(u)?.unit || ''} ${u.name}`);
-  const stats = [[hours(spent(p)), 'brukt tid'], [String(total), (UNIT[p.craft] === 'Rad' ? 'rader' : UNIT[p.craft] === 'Omgang' ? 'omganger' : 'steg')], [new Date(p.doneAt || Date.now()).toLocaleDateString('no-NO', { day: 'numeric', month: 'short', year: 'numeric' }), 'ferdig']];
-  stats.forEach(([a, b], i) => { const cx = W / 6 + (i * W) / 3; x.font = '700 42px system-ui, sans-serif'; x.fillStyle = '#6b1d22'; x.fillText(a, cx, 1040); x.font = '32px system-ui, sans-serif'; x.fillStyle = '#b8434a'; x.fillText(b, cx, 1088); });
-  x.font = '32px system-ui, sans-serif'; used.slice(0, 3).forEach((t, i) => x.fillText(t.length > 55 ? t.slice(0, 54) + '…' : t, W / 2, 1170 + i * 46));
-  sheet(`<h2>Oppsummering</h2><img class="sum" src="${c.toDataURL('image/jpeg', 0.85)}" alt="Oppsummering av ${esc(p.name)}"><button class="btn block" id="share">Del eller lagre bildet</button>`, (el) => { $('#share', el).onclick = () => shareCanvas(c, 'oppsummering.jpg'); });
+  const total = p.counters.reduce((s, k) => s + k.n, 0), used = p.uses.filter((u) => u.taken).map((u) => `${fmt(u.taken)} ${u.t === 'yarn' ? 'skeins' : stashItem(u)?.unit || ''} ${u.name}`);
+  const stats = [[hours(spent(p)), 'spent'], [String(total), (`${UNIT[p.craft].toLowerCase()}s`)], [new Date(p.doneAt || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }), 'finished']];
+  stats.forEach(([a, b], i) => { const cx = W / 2 + (i - 1) * 310; x.font = '600 46px Fredoka, sans-serif'; x.fillStyle = '#4b3626'; x.fillText(a, cx, 1040); x.font = '700 32px Nunito, sans-serif'; x.fillStyle = '#5a6e3c'; x.fillText(b, cx, 1088); });
+  x.font = '700 32px Nunito, sans-serif'; used.slice(0, 3).forEach((t, i) => x.fillText(t.length > 55 ? t.slice(0, 54) + '…' : t, W / 2, 1170 + i * 46));
+  sheet(`<h2>Summary</h2><img class="sum" src="${c.toDataURL('image/jpeg', 0.85)}" alt="Summary of ${esc(p.name)}"><button class="btn block" id="share">Share or save the image</button>`, (el) => { $('#share', el).onclick = () => shareCanvas(c, 'summary.jpg'); });
 }
 
 function projectPage(p) {
   const pt = db.patterns.find((x) => x.id === p.patternId), done = p.status === 'Finished';
   view.innerHTML = `<div class="page">
-    <div class="top"><button class="round" id="back" aria-label="Tilbake">${I.back}</button>${statusPill(p.status)}<button class="round" id="edit" aria-label="Rediger">${I.pen}</button></div>
-    <div><h1>${esc(p.name)}</h1><p class="sub">${esc([no(p.craft), p.needles, p.recipient && `til ${p.recipient}`, p.due && !done && `frist ${new Date(p.due).toLocaleDateString('no-NO')}`].filter(Boolean).join(' · '))}</p></div>
-    ${done ? `<button class="btn block" id="sum">Se oppsummering</button>` : `<div class="card timer"><div><b id="clock">${clock(spent(p))}</b><span>brukt tid</span></div><button class="btn sm ${p.started ? 'ghost' : ''}" id="time">${p.started ? 'Pause' : 'Start tidtaking'}</button></div>`}
-    ${pt ? `<div class="card item"><span class="dot">${I.book}</span><button class="txt" id="pt"><b>${esc(pt.name)}</b><span>${p.guide ? `Steg ${p.guide.step + 1}${p.guide.of ? ` av ${p.guide.of}` : ''}` : 'Oppskrift'}</span></button><button class="btn sm" id="guide">Følg</button></div>` : ''}
-    <div class="head"><h2>Tellere</h2><span class="row">${done ? '' : `<button class="btn sm ghost" id="undo">Angre</button><button class="btn sm" id="newc">+ Ny</button>`}</span></div>
-    ${p.counters.map((c) => `<div class="card cnt"><button class="cnt-h" data-ce="${c.id}"><b>${esc(c.name)}</b><span>${c.goal ? `mål ${c.goal}` : 'endre'}</span></button>
+    <div class="top"><button class="round" id="back" aria-label="Back">${I.back}</button>${statusPill(p.status)}<button class="round" id="edit" aria-label="Edit">${I.pen}</button></div>
+    <div><h1>${esc(p.name)}</h1><p class="sub">${esc([p.craft, p.needles, p.recipient && `for ${p.recipient}`, p.due && !done && `due ${new Date(p.due).toLocaleDateString('en-GB')}`].filter(Boolean).join(' · '))}</p></div>
+    ${done ? `<button class="btn block" id="sum">View summary</button>` : `<div class="card timer"><div><b id="clock">${clock(spent(p))}</b><span>time spent</span></div><button class="btn sm ${p.started ? 'ghost' : ''}" id="time">${p.started ? 'Pause' : 'Start timer'}</button></div>`}
+    ${pt ? `<div class="card item"><span class="dot">${I.book}</span><button class="txt" id="pt"><b>${esc(pt.name)}</b><span>${p.guide ? `Step ${p.guide.step + 1}${p.guide.of ? ` of ${p.guide.of}` : ''}` : 'Pattern'}</span></button><button class="btn sm" id="guide">Follow</button></div>` : ''}
+    <div class="head"><h2>Counters</h2><span class="row">${done ? '' : `<button class="btn sm ghost" id="undo">Undo</button><button class="btn sm" id="newc">New</button>`}</span></div>
+    ${p.counters.map((c) => `<div class="card cnt"><button class="cnt-h" data-ce="${c.id}"><b>${esc(c.name)}</b><span>${c.goal ? `goal ${c.goal}` : 'edit'}</span></button>
       <div class="counter"><button class="minus" data-c="${c.id}" data-d="-1" aria-label="${esc(c.name)} minus 1" ${done ? 'disabled' : ''}>−</button><b>${c.n}</b><button data-c="${c.id}" data-d="1" aria-label="${esc(c.name)} pluss 1" ${done ? 'disabled' : ''}>+</button></div>
       ${c.goal ? `<div class="bar"><i style="width:${Math.min(100, (c.n / c.goal) * 100)}%"></i></div>` : ''}</div>`).join('')}
-    <div class="head"><h2>Materialer</h2>${done ? '' : '<button class="btn sm" id="use">+ Fra lager</button>'}</div>
-    ${p.uses.length ? `<div class="list">${p.uses.map((u, i) => { const x = stashItem(u); return `<div class="card item"><span class="dot" style="background:${esc(x?.color || '#ccc')}"></span><span class="txt"><b>${esc(x?.name || u.name)}</b><span>${done ? 'brukte' : 'bruker'} ${fmt(done ? u.taken ?? u.n : u.n)} ${x ? esc(META[u.t].unit(x)) : ''}${x ? ` · ${fmt(x[META[u.t].amount])} på lager` : ' · slettet fra lageret'}</span></span>${done ? '' : `<button class="x" data-ru="${i}" aria-label="Fjern">${I.close}</button>`}</div>`; }).join('')}</div>` : `<p class="muted">${esc(p.yarn || 'Koble til garn eller stoff, så trekkes det fra lageret når du er ferdig.')}</p>`}
-    <div class="head"><h2>Bilder</h2><label class="btn sm" for="ph">+ Bilde</label><input type="file" id="ph" accept="image/*" hidden></div>
-    <div class="grid3">${p.photos.map((id) => `<button data-ph="${id}" aria-label="Vis bilde"></button>`).join('')}</div>
-    ${p.notes ? `<h2>Notater</h2><p class="notes">${esc(p.notes)}</p>` : ''}
-    ${done ? '<button class="btn ghost block" id="reopen">Åpne prosjektet igjen</button>' : '<button class="btn hot block" id="done">Jeg er ferdig!</button>'}
+    <div class="head"><h2>Materials</h2>${done ? '' : '<button class="btn sm" id="use">From stash</button>'}</div>
+    ${p.uses.length ? `<div class="list">${p.uses.map((u, i) => { const x = stashItem(u); return `<div class="card item"><span class="dot" style="background:${esc(x?.color || '#ccc')}"></span><span class="txt"><b>${esc(x?.name || u.name)}</b><span>${done ? 'used' : 'using'} ${fmt(done ? u.taken ?? u.n : u.n)} ${x ? esc(META[u.t].unit(x)) : ''}${x ? ` · ${fmt(x[META[u.t].amount])} in stash` : ' · removed from stash'}</span></span>${done ? '' : `<button class="x" data-ru="${i}" aria-label="Remove">${I.close}</button>`}</div>`; }).join('')}</div>` : `<p class="muted">${esc(p.yarn || 'Link yarn or fabric and it comes off your stash when you finish.')}</p>`}
+    <div class="head"><h2>Photos</h2><label class="btn sm" for="ph">Add photo</label><input type="file" id="ph" accept="image/*" hidden></div>
+    <div class="grid3">${p.photos.map((id) => `<button data-ph="${id}" aria-label="View photo"></button>`).join('')}</div>
+    ${p.notes ? `<h2>Notes</h2><p class="notes">${esc(p.notes)}</p>` : ''}
+    ${done ? '<button class="btn ghost block" id="reopen">Reopen project</button>' : '<button class="btn hot block" id="done">I finished it!</button>'}
   </div>`;
   const on = (id, fn) => { const b = $('#' + id); if (b) b.onclick = fn; };
   on('back', () => go(tab)); on('edit', () => editProject(p));
@@ -345,17 +341,17 @@ function projectPage(p) {
   $$('[data-ph]').forEach(async (b) => {
     const id = b.dataset.ph, src = await fileGet(id).catch(() => null); if (!src) return;
     b.style.backgroundImage = `url(${src})`;
-    b.onclick = () => sheet(`<img class="sum" src="${src}" alt=""><button class="btn sm danger block" data-del>Slett bildet</button>`, (el, close) => confirmTap($('[data-del]', el), () => { fileDel(id); p.photos = p.photos.filter((x) => x !== id); if (!p.photos.length) delete p.thumb; save(); close(); render(); }));
+    b.onclick = () => sheet(`<img class="sum" src="${src}" alt=""><button class="btn sm danger block" data-del>Delete photo</button>`, (el, close) => confirmTap($('[data-del]', el), () => { fileDel(id); p.photos = p.photos.filter((x) => x !== id); if (!p.photos.length) delete p.thumb; save(); close(); render(); }));
   });
 }
 setInterval(() => { const el = $('#clock'), p = db.projects.find((x) => x.id === ui.open); if (el && p?.started) el.textContent = clock(spent(p)); }, 1000);
 
-/* ---------- oppskrifter ---------- */
+/* ---------- patterns ---------- */
 async function openPdf(p, buf) {
   try { buf = buf || await fileGet(p.id); } catch { buf = null; }
-  if (!buf) { toast('PDF-en ligger ikke på denne enheten'); return; }
+  if (!buf) { toast('The PDF is not on this device'); return; }
   const el = document.createElement('div'); el.className = 'viewer';
-  el.innerHTML = `<header><button class="round" data-x aria-label="Lukk">${I.close}</button><b>${esc(p.name || 'Oppskrift')}</b><span class="row"><button class="round" data-z="-1" aria-label="Zoom ut">${I.minus}</button><button class="round" data-z="1" aria-label="Zoom inn">${I.plus}</button></span></header><div class="pages"><p class="sub it">Åpner PDF-en…</p></div>`;
+  el.innerHTML = `<header><button class="round" data-x aria-label="Close">${I.close}</button><b>${esc(p.name || 'Pattern')}</b><span class="row"><button class="round" data-z="-1" aria-label="Zoom out">${I.minus}</button><button class="round" data-z="1" aria-label="Zoom in">${I.plus}</button></span></header><div class="pages"><p class="sub it">Opening the PDF…</p></div>`;
   document.body.append(el);
   const box = $('.pages', el); let zoom = 1, handle = null;
   el.addEventListener('click', (e) => {
@@ -368,7 +364,7 @@ async function openPdf(p, buf) {
     box.innerHTML = '';
     handle = await show(buf, box);
     if (!el.isConnected) handle.close();
-  } catch { box.innerHTML = '<p class="sub">PDF-en kunne ikke åpnes.</p>'; }
+  } catch { box.innerHTML = '<p class="sub">This PDF could not be opened.</p>'; }
 }
 
 const textKey = (id) => id + ':text';
@@ -379,15 +375,15 @@ async function patternText(pt) {
   if (s.trim().length > 80) { await filePut(textKey(pt.id), s).catch(() => {}); return s; }
   return '';
 }
-// Guiden: ett steg om gangen, med tallene for din størrelse og forklaring på forkortelser.
+// The guide: one step at a time, with the numbers for your size and abbreviations explained.
 async function openGuide(pt, project) {
   const G = await import('./guide.js'), holder = project || pt;
-  let text = ''; try { text = await patternText(pt); } catch { /* håndteres under */ }
+  let text = ''; try { text = await patternText(pt); } catch { /* handled below */ }
   const el = document.createElement('div'); el.className = 'viewer guide'; document.body.append(el);
   const close = () => { el.remove(); render(); };
-  const head = `<header><button class="round" data-x aria-label="Lukk">${I.close}</button><b>${esc(pt.name)}</b>${pt.pdf ? '<button class="btn sm" data-pdf>PDF</button>' : ''}</header>`;
+  const head = `<header><button class="round" data-x aria-label="Close">${I.close}</button><b>${esc(pt.name)}</b>${pt.pdf ? '<button class="btn sm" data-pdf>PDF</button>' : ''}</header>`;
   const paste = () => {
-    el.innerHTML = `${head}<div class="pages pad"><h2>Lim inn oppskriften</h2><p class="muted">${pt.pdf ? 'Fant ingen tekst i PDF-en. Den er trolig skannet eller laget som bilder. Lim inn teksten her for å bruke guiden.' : 'Oppskriften har ingen PDF. Lim inn eller skriv teksten her.'}</p><textarea id="g-text" rows="14">${esc(text)}</textarea><button class="btn block" data-save>Lag guide</button></div>`;
+    el.innerHTML = `${head}<div class="pages pad"><h2>Paste the pattern</h2><p class="muted">${pt.pdf ? 'No text found in the PDF. It is probably scanned or made of images. Paste the text here to use the guide.' : 'This pattern has no PDF. Paste or type the text here.'}</p><textarea id="g-text" rows="14">${esc(text)}</textarea><button class="btn block" data-save>Make guide</button></div>`;
   };
   if (!text) paste();
   let steps, lang, sizes, g;
@@ -403,13 +399,13 @@ async function openGuide(pt, project) {
     const c = project?.counters[0], part = (t) => G.pickSize(t, sizes.length, g.size).map((x) => (x.hit ? `<mark>${esc(x.t)}</mark>` : esc(x.t))).join('');
     const top = $('.pages', el)?.scrollTop || 0;
     el.innerHTML = `${head}<div class="g-bar"><div class="bar"><i style="width:${((g.step + 1) / steps.length) * 100}%"></i></div>
-      ${sizes.length ? `<div class="scroller">${sizes.map((s, i) => `<button class="chip ${i === g.size ? 'on' : ''}" data-size="${i}">${esc(s)}</button>`).join('')}</div>` : '<button class="link" data-sizes>Fant ingen størrelser. Legg dem inn selv</button>'}</div>
+      ${sizes.length ? `<div class="scroller">${sizes.map((s, i) => `<button class="chip ${i === g.size ? 'on' : ''}" data-size="${i}">${esc(s)}</button>`).join('')}</div>` : '<button class="link" data-sizes>No sizes found. Add them yourself</button>'}</div>
       <div class="pages pad">${steps.map((s, i) => {
         if (s.head) return `<h3 class="g-head">${esc(s.t)}</h3>`;
         const cur = i === g.step, body = part(s.t), ex = cur ? G.explain(s.t, pt.craft || 'Knitting', lang) : [];
-        return `<div class="step ${cur ? 'cur' : i < g.step ? 'past' : ''}" data-i="${i}" role="button" tabindex="0"><p>${body}</p>${cur && body.includes('<mark>') ? `<small>I oppskriften: ${esc(s.t)}</small>` : ''}${ex.length ? `<dl>${ex.map((x) => `<dt>${esc(x.term)}</dt><dd>${esc(x.say)}</dd>`).join('')}</dl>` : ''}</div>`;
-      }).join('')}<button class="link" data-edit>Rett teksten</button><p class="muted">Guiden leses automatisk og kan ta feil. Sjekk mot originalen ved tvil.</p></div>
-      <footer><button class="btn sm ghost" data-go-step="-1">Forrige</button>${c ? `<button class="btn sm ghost grow" data-row>${esc(c.name)} ${c.n} +1</button>` : '<span class="grow"></span>'}<button class="btn sm" data-go-step="1">Neste</button></footer>`;
+        return `<div class="step ${cur ? 'cur' : i < g.step ? 'past' : ''}" data-i="${i}" role="button" tabindex="0"><p>${body}</p>${cur && body.includes('<mark>') ? `<small>In the pattern: ${esc(s.t)}</small>` : ''}${ex.length ? `<dl>${ex.map((x) => `<dt>${esc(x.term)}</dt><dd>${esc(x.say)}</dd>`).join('')}</dl>` : ''}</div>`;
+      }).join('')}<button class="link" data-edit>Edit the text</button><p class="muted">The guide is read automatically and can be wrong. Check the original when in doubt.</p></div>
+      <footer><button class="btn sm ghost" data-go-step="-1">Back</button>${c ? `<button class="btn sm ghost grow" data-row>${esc(c.name)} ${c.n} +1</button>` : '<span class="grow"></span>'}<button class="btn sm" data-go-step="1">Next</button></footer>`;
     if (jump) $('.step.cur', el)?.scrollIntoView({ block: 'center' }); else $('.pages', el).scrollTop = top;
   };
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset.i) e.target.click(); });
@@ -417,12 +413,12 @@ async function openGuide(pt, project) {
     const b = e.target.closest('button, .step'); if (!b) return; const d = b.dataset;
     if ('x' in d) close();
     else if ('pdf' in d) openPdf(pt);
-    else if ('save' in d) { text = $('#g-text', el).value.trim(); if (text.length < 10) { toast('Teksten er for kort'); return; } await filePut(textKey(pt.id), text).catch(() => toast('Teksten kunne ikke lagres')); start(); }
+    else if ('save' in d) { text = $('#g-text', el).value.trim(); if (text.length < 10) { toast('That text is too short'); return; } await filePut(textKey(pt.id), text).catch(() => toast('The text could not be saved')); start(); }
     else if ('edit' in d) paste();
-    else if ('sizes' in d) formSheet({ title: 'Størrelser', fields: [{ key: 'sizes', label: 'I samme rekkefølge som i oppskriften', ph: 'S, M, L, XL' }], onSave: (o) => { pt.sizes = o.sizes; start(); } });
+    else if ('sizes' in d) formSheet({ title: 'Sizes', fields: [{ key: 'sizes', label: 'In the same order as in the pattern', ph: 'S, M, L, XL' }], onSave: (o) => { pt.sizes = o.sizes; start(); } });
     else if (d.size) { g.size = Number(d.size); save(); paint(); }
     else if ('row' in d) { count(project, project.counters[0], 1); paint(); }
-    else if (d.goStep) { let i = g.step + Number(d.goStep); while (steps[i]?.head) i += Number(d.goStep); if (steps[i]) { g.step = i; save(); paint(true); } else if (d.goStep > 0) toast('Det var siste steg!'); }
+    else if (d.goStep) { let i = g.step + Number(d.goStep); while (steps[i]?.head) i += Number(d.goStep); if (steps[i]) { g.step = i; save(); paint(true); } else if (d.goStep > 0) toast('That was the last step!'); }
     else if (d.i) { g.step = Number(d.i); save(); paint(); }
   });
   if (text) start();
@@ -432,42 +428,42 @@ const LEVELS = [['Unspecified', '#9a9a9a'], ['Beginner', '#7cc4ee'], ['Easy', '#
 const CATEGORIES = ['Sweater', 'Cardigan', 'Top', 'Dress', 'Skirt', 'Trousers', 'Hat', 'Socks', 'Scarf or shawl', 'Mittens', 'Blanket', 'Bag', 'Toy', 'Home', 'Picture', 'Other'];
 function editPattern(p) {
   const v = p || { craft: 'Knitting', kind: 'Other', level: 'Unspecified' };
-  let pdf; // undefined = uendret, null = fjernet, objekt = ny
-  const radios = (name, opts, cur) => `<div class="rchips">${opts.map(([o, dot]) => `<label class="rchip"><input type="radio" name="${name}" value="${o}" ${o === (cur || opts[0][0]) ? 'checked' : ''}><span>${dot ? `<i style="background:${dot}"></i>` : ''}${no(o).replace(' og toving', '')}</span></label>`).join('')}</div>`;
+  let pdf; // undefined = unchanged, null = removed, object = new
+  const radios = (name, opts, cur) => `<div class="rchips">${opts.map(([o, dot]) => `<label class="rchip"><input type="radio" name="${name}" value="${o}" ${o === (cur || opts[0][0]) ? 'checked' : ''}><span>${dot ? `<i style="background:${dot}"></i>` : ''}${o}</span></label>`).join('')}</div>`;
   const text = (key, label, ph, area) => `<label class="field">${label}${area ? `<textarea id="f-${key}" name="${key}" rows="2" placeholder="${esc(ph)}">${esc(v[key] || '')}</textarea>` : `<input id="f-${key}" name="${key}" value="${esc(v[key] || '')}" placeholder="${esc(ph)}" autocomplete="off">`}</label>`;
   const num = (key, label, ph) => `<label class="field">${label}<input id="f-${key}" name="${key}" type="number" min="0" step="any" inputmode="decimal" value="${v[key] || ''}" placeholder="${ph}"></label>`;
-  sheet(`<h2>${p ? 'Rediger oppskrift' : 'Ny oppskrift'}</h2><form class="stack">
-    <div class="field">Oppskriften som PDF
+  sheet(`<h2>${p ? 'Edit pattern' : 'New pattern'}</h2><form class="stack">
+    <div class="field">Pattern PDF
       <label class="attach" for="f-pdf"><svg viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5"/></svg><span id="pdf-label"></span></label>
       <input type="file" id="f-pdf" accept="application/pdf,.pdf" hidden>
-      <p class="muted">Appen leser PDF-en og fyller ut det den finner. Se over før du lagrer.</p>
+      <p class="muted">The app reads the PDF and fills in what it finds. Check it before you save.</p>
       <div class="row" id="pdf-actions"></div></div>
-    ${text('name', 'Navn *', 'f.eks. Myk flettegenser').replace('<input', '<input required')}
-    ${text('designer', 'Designer', 'Hvem har laget den?')}
-    <div class="field">Håndverk${radios('craft', CRAFTS.map((c) => [c]), v.craft)}</div>
-    <label class="field">Kategori<select id="f-kind" name="kind">${(CATEGORIES.includes(v.kind) ? CATEGORIES : [v.kind, ...CATEGORIES]).map((o) => `<option value="${esc(o)}"${o === v.kind ? ' selected' : ''}>${esc(no(o))}</option>`).join('')}</select></label>
-    <div class="field">Vanskelighetsgrad${radios('level', LEVELS, v.level)}</div>
-    ${text('sizes', 'Størrelser', 'f.eks. XS, S, M, L, XL')}
-    <p class="muted">Fyll ut mengden for din størrelse, så ser du om lageret ditt holder:</p>
-    <div class="two"><label class="field">Garntykkelse<select id="f-weight" name="weight"><option value="">Alle</option>${WEIGHTS.map((o) => `<option${o === v.weight ? ' selected' : ''}>${o}</option>`).join('')}</select></label>${num('meters', 'Meter garn', '1000')}</div>
-    ${num('fabric', 'Meter stoff (sying)', '1,5')}
-    ${text('gauge', 'Strikkefasthet', 'f.eks. 20 m x 28 p = 10 cm')}
-    ${text('tools', 'Verktøy', 'Pinner, nåler, markører…')}
-    ${text('yarn', 'Garn og materialer', 'Garnet oppskriften foreslår', true)}
-    ${text('notes', 'Notater', 'Beskrivelse eller egne notater', true)}
-    <label class="field">Lenke<input id="f-link" name="link" type="url" value="${esc(v.link || '')}" placeholder="https://…" autocomplete="off"></label>
-    <button class="btn block" type="submit">Lagre</button>
-    ${p ? '<button class="btn sm danger block" type="button" data-del>Slett</button>' : ''}</form>`, (el, close) => {
+    ${text('name', 'Name *', 'e.g., Cozy cable sweater').replace('<input', '<input required')}
+    ${text('designer', 'Designer', 'Who made it?')}
+    <div class="field">Craft${radios('craft', CRAFTS.map((c) => [c]), v.craft)}</div>
+    <label class="field">Category<select id="f-kind" name="kind">${(CATEGORIES.includes(v.kind) ? CATEGORIES : [v.kind, ...CATEGORIES]).map((o) => `<option value="${esc(o)}"${o === v.kind ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></label>
+    <div class="field">Difficulty${radios('level', LEVELS, v.level)}</div>
+    ${text('sizes', 'Sizes', 'e.g., XS, S, M, L, XL')}
+    <p class="muted">Enter the amount for your size to see if your stash covers it:</p>
+    <div class="two"><label class="field">Yarn weight<select id="f-weight" name="weight"><option value="">Any</option>${WEIGHTS.map((o) => `<option${o === v.weight ? ' selected' : ''}>${o}</option>`).join('')}</select></label>${num('meters', 'Meters of yarn', '1000')}</div>
+    ${num('fabric', 'Meters of fabric (sewing)', '1.5')}
+    ${text('gauge', 'Gauge', 'e.g., 20 sts x 28 rows = 10 cm')}
+    ${text('tools', 'Tools', 'Needles, hooks, markers…')}
+    ${text('yarn', 'Yarn and materials', 'The yarn the pattern suggests', true)}
+    ${text('notes', 'Notes', 'Description or your own notes', true)}
+    <label class="field">Link<input id="f-link" name="link" type="url" value="${esc(v.link || '')}" placeholder="https://…" autocomplete="off"></label>
+    <button class="btn block" type="submit">Save</button>
+    ${p ? '<button class="btn sm danger block" type="button" data-del>Delete</button>' : ''}</form>`, (el, close) => {
     const paint = () => {
       const cur = pdf === undefined ? p?.pdf : pdf;
-      $('#pdf-label', el).textContent = cur ? `${cur.name} · ${cur.pages} ${cur.pages === 1 ? 'side' : 'sider'}` : 'Legg ved PDF';
-      $('#pdf-actions', el).innerHTML = cur ? '<button class="btn sm grow" type="button" data-open>Åpne</button><button class="btn sm ghost grow" type="button" data-rm>Fjern</button>' : '';
+      $('#pdf-label', el).textContent = cur ? `${cur.name} · ${cur.pages} ${cur.pages === 1 ? 'page' : 'pages'}` : 'Attach PDF';
+      $('#pdf-actions', el).innerHTML = cur ? '<button class="btn sm grow" type="button" data-open>Open</button><button class="btn sm ghost grow" type="button" data-rm>Remove</button>' : '';
     };
     paint();
     $('#f-pdf', el).onchange = async (e) => {
       const f = e.target.files[0]; if (!f) return;
-      if (f.size > 60e6) { toast('PDF-en er over 60 MB, og det er for stort'); return; }
-      $('#pdf-label', el).textContent = 'Leser PDF-en…';
+      if (f.size > 60e6) { toast('That PDF is over 60 MB, which is too big'); return; }
+      $('#pdf-label', el).textContent = 'Reading the PDF…';
       try {
         const buf = await f.arrayBuffer(), P = await import('./pdf.js'), info = await P.cover(buf), G = await import('./guide.js');
         const txt = await P.text(buf).catch(() => ''), found = G.details(txt);
@@ -475,8 +471,8 @@ function editPattern(p) {
         const fill = (k, val) => { const i = $('#f-' + k, el); if (val && !i.value.trim()) { i.value = val; return 1; } return 0; };
         fill('name', info.title || f.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' '));
         const n = fill('sizes', found.sizes.join(', ')) + fill('gauge', found.gauge) + fill('tools', found.tools) + fill('weight', found.weight);
-        toast(!pdf.text ? 'PDF-en er lagt til, men har ingen lesbar tekst' : n ? `Fylte ut ${n} felt fra PDF-en` : 'PDF-en er lagt til');
-      } catch { toast('Filen kunne ikke leses som PDF'); }
+        toast(!pdf.text ? 'PDF added, but it has no readable text' : n ? `Filled in ${n} fields from the PDF` : 'PDF added');
+      } catch { toast('That file could not be read as a PDF'); }
       e.target.value = ''; paint();
     };
     el.addEventListener('click', (e) => {
@@ -490,31 +486,31 @@ function editPattern(p) {
       try {
         if (pdf) { await filePut(rec.id, pdf.buf); await (pdf.text ? filePut(textKey(rec.id), pdf.text) : fileDel(textKey(rec.id))); rec.pdf = { name: pdf.name, pages: pdf.pages }; rec.thumb = pdf.thumb; navigator.storage?.persist?.(); }
         if (pdf === null) { await fileDel(rec.id); await fileDel(textKey(rec.id)); delete rec.pdf; delete rec.thumb; }
-      } catch { toast('PDF-en kunne ikke lagres. Telefonen kan være full.'); return; }
-      if (pdf !== undefined) [rec, ...db.projects.filter((x) => x.patternId === rec.id)].forEach((x) => delete x.guide); // ny tekst, nye steg
+      } catch { toast('The PDF could not be saved. Your phone may be full.'); return; }
+      if (pdf !== undefined) [rec, ...db.projects.filter((x) => x.patternId === rec.id)].forEach((x) => delete x.guide); // new text, new steps
       Object.assign(rec, o);
       if (!p) db.patterns.push(rec);
-      close(); save(); go('patterns', rec.id); toast('Oppskriften er lagret');
+      close(); save(); go('patterns', rec.id); toast('Pattern saved');
     });
     confirmTap($('[data-del]', el), () => { fileDel(p.id); fileDel(textKey(p.id)); db.patterns = db.patterns.filter((x) => x !== p); close(); save(); go('patterns'); });
   });
 }
 function patternPage(p) {
-  const m = match(p), rows = [['Størrelser', p.sizes], ['Garntykkelse', p.weight], ['Garnmengde', p.meters && `${fmt(p.meters)} m`], ['Stoff', p.fabric && `${fmt(p.fabric)} m`], ['Strikkefasthet', p.gauge], ['Verktøy', p.tools], ['Materialer', p.yarn], ['Notater', p.notes]].filter(([, v]) => v);
+  const m = match(p), rows = [['Sizes', p.sizes], ['Yarn weight', p.weight], ['Yarn needed', p.meters && `${fmt(p.meters)} m`], ['Fabric', p.fabric && `${fmt(p.fabric)} m`], ['Gauge', p.gauge], ['Tools', p.tools], ['Materials', p.yarn], ['Notes', p.notes]].filter(([, v]) => v);
   const link = /^https?:\/\//i.test(p.link || '') ? p.link : '';
   view.innerHTML = `<div class="page">
-    <div class="top"><button class="round" id="back" aria-label="Tilbake">${I.back}</button><span class="pill idle">${esc(no(p.craft || 'Knitting'))}</span><button class="round" id="edit" aria-label="Rediger">${I.pen}</button></div>
+    <div class="top"><button class="round" id="back" aria-label="Back">${I.back}</button><span class="pill idle">${esc(p.craft || 'Knitting')}</span><button class="round" id="edit" aria-label="Edit">${I.pen}</button></div>
     ${p.thumb ? `<img class="bigcover" src="${p.thumb}" alt="">` : ''}
-    <div><h1>${esc(p.name)}</h1><p class="sub">${esc([p.designer, no(p.kind), p.level !== 'Unspecified' && no(p.level)].filter(Boolean).join(' · '))}</p></div>
-    <div class="card fit ${m ? (m.ok ? 'yes' : 'nope') : ''}">${m ? `<b>${m.ok ? 'Du kan lage denne nå' : 'Ikke nok på lager'}</b><span>${esc(m.text)}.</span>` : '<b>Holder lageret ditt?</b><span>Rediger oppskriften og legg inn meter garn eller stoff, så sjekker appen det.</span>'}</div>
-    <button class="btn hot block" id="start">Start prosjekt</button>
-    <div class="two"><button class="btn sm" id="guide">Åpne guide</button><button class="btn sm ghost" id="queue">${p.queue ? 'I køen ✓' : 'Vil lage'}</button></div>
-    ${p.pdf ? '<button class="btn sm ghost block" id="pdf">Se PDF-en</button>' : ''}
+    <div><h1>${esc(p.name)}</h1><p class="sub">${esc([p.designer, p.kind, p.level !== 'Unspecified' && p.level].filter(Boolean).join(' · '))}</p></div>
+    <div class="card fit ${m ? (m.ok ? 'yes' : 'nope') : ''}">${m ? `<b>${m.ok ? 'You can make this now' : 'Not enough in your stash'}</b><span>${esc(m.text)}.</span>` : '<b>Does your stash cover it?</b><span>Edit the pattern and enter meters of yarn or fabric, and the app will check.</span>'}</div>
+    <button class="btn hot block" id="start">Start project</button>
+    <div class="two"><button class="btn sm" id="guide">Open guide</button><button class="btn sm ghost" id="queue">${p.queue ? 'In queue ✓' : 'Want to make'}</button></div>
+    ${p.pdf ? '<button class="btn sm ghost block" id="pdf">View PDF</button>' : ''}
     ${rows.length ? `<dl class="card facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
-    ${link ? `<a class="btn sm ghost" href="${esc(link)}" target="_blank" rel="noopener">Åpne lenken</a>` : ''}</div>`;
+    ${link ? `<a class="btn sm ghost" href="${esc(link)}" target="_blank" rel="noopener">Open link</a>` : ''}</div>`;
   $('#back').onclick = () => go(tab); $('#edit').onclick = () => editPattern(p);
   $('#guide').onclick = () => openGuide(p); if ($('#pdf')) $('#pdf').onclick = () => openPdf(p);
-  $('#queue').onclick = () => { p.queue = !p.queue; save(); render(); toast(p.queue ? 'Lagt i køen' : 'Fjernet fra køen'); };
+  $('#queue').onclick = () => { p.queue = !p.queue; save(); render(); toast(p.queue ? 'Added to your queue' : 'Removed from your queue'); };
   $('#start').onclick = () => {
     const y = m?.best;
     editProject(null, { name: p.name, craft: p.craft || 'Knitting', patternId: p.id, needles: p.tools || '', uses: y ? [{ t: 'yarn', id: y.id, name: y.name, n: Math.ceil(p.meters / y.meters) }] : [] });
@@ -522,29 +518,30 @@ function patternPage(p) {
 }
 
 function settings() {
-  sheet(`<h2>Innstillinger</h2><form class="stack"><label class="field">Navnet ditt<input id="f-name" name="name" value="${esc(db.name)}" placeholder="Hva skal jeg kalle deg?" autocomplete="given-name"></label>
-    <button class="btn block">Lagre</button></form>
-    <p class="muted" style="text-align:center">Alt du legger inn, lagres bare på denne enheten.<br>For å installere: åpne delemenyen og velg <b>Legg til på Hjem-skjerm</b>.</p>`, (el, close) => {
+  sheet(`<h2>Settings</h2><form class="stack"><label class="field">Your name<input id="f-name" name="name" value="${esc(db.name)}" placeholder="What should I call you?" autocomplete="given-name"></label>
+    <button class="btn block">Save</button></form>
+    <p class="muted" style="text-align:center">Everything you add is stored on this device only.<br>To install: open the share menu and choose <b>Add to Home Screen</b>.</p>`, (el, close) => {
     $('form', el).addEventListener('submit', (e) => { e.preventDefault(); db.name = $('#f-name', el).value.trim(); save(); close(); render(); });
   });
 }
 
-/* ---------- skjermer ---------- */
+/* ---------- screens ---------- */
 const thumb = (x, icon) => (x.thumb ? `<img class="cover" src="${x.thumb}" alt="">` : `<span class="dot">${icon}</span>`);
-const sub = (p) => `${esc(p.counters[0].name)} ${p.counters[0].n}${p.counters[0].goal ? ` av ${p.counters[0].goal}` : ''} · ${esc(no(p.craft))}`;
+const sub = (p) => `${esc(p.counters[0].name)} ${p.counters[0].n}${p.counters[0].goal ? ` of ${p.counters[0].goal}` : ''} · ${esc(p.craft)}`;
 const screens = {
   home() {
-    const active = db.projects.filter((p) => p.status === 'In progress').sort((a, b) => (b.started || b.at) - (a.started || a.at));
-    const skeins = db.yarn.reduce((s, y) => s + (Number(y.skeins) || 0), 0), can = db.patterns.filter((p) => match(p)?.ok);
+    const active = db.projects.filter((p) => p.status === 'In progress').sort((a, b) => (b.started || b.at) - (a.started || a.at)), [top, ...rest] = active;
+    const skeins = db.yarn.reduce((s, y) => s + (Number(y.skeins) || 0), 0), can = db.patterns.filter((p) => match(p)?.ok), c = top?.counters[0];
     view.innerHTML = `<div class="page">
-      <div class="top"><span></span><span class="mascot">${I.yarn}</span><button class="round" id="gear" aria-label="Innstillinger">${I.gear}</button></div>
-      <div><h1>${greeting()}${db.name ? ', ' + esc(db.name) : ''}!</h1><p class="sub it">Hva skal vi lage i dag?</p></div>
-      ${active.length ? `<div class="head"><h2>I gang</h2><button class="btn sm" id="add">+ Nytt</button></div>
-        <div class="list">${active.map((p) => `<div class="card item"><button class="item grow" data-p="${p.id}">${thumb(p, I.folder)}<span class="txt"><b>${esc(p.name)}</b><span>${sub(p)}${p.started ? ' · tar tid' : ''}</span></span></button><button class="plus1" data-row="${p.id}" aria-label="Pluss 1 på ${esc(p.name)}">+1</button></div>`).join('')}</div>`
-        : `<div class="dashed"><span class="bubble">${I.yarn}</span><h2>${db.projects.length ? 'Klar for noe nytt?' : 'Start ditt første prosjekt'}</h2><p class="sub">Strikk, hekle, sy eller filt. Hold styr på rader, tid og materialer.</p><button class="btn hot" id="add">Start et prosjekt →</button></div>`}
-      ${can.length ? `<h2>Kan lages nå</h2><div class="list">${can.slice(0, 3).map((p) => `<button class="card item" data-t="${p.id}">${thumb(p, I.book)}<span class="txt"><b>${esc(p.name)}</b><span>Du har nok på lager</span></span></button>`).join('')}</div>` : ''}
-      <div class="card promo">${I.sweater}<div class="grow"><h3>Prøv farger i 3D</h3><p>Snurr genseren, bytt farger, eller hent dem fra et bilde.</p><button class="btn sm" data-go="studio">Åpne studio</button></div></div>
-      <div class="stats"><div><b>${db.projects.filter((p) => p.status === 'Finished').length}</b><span>ferdige</span></div><div><b>${fmt(skeins)}</b><span>nøster</span></div><div><b>${Math.round(db.projects.reduce((s, p) => s + spent(p), 0) / 3600000)}</b><span>timer</span></div></div>
+      <div class="head hello"><div><p class="muted">${greeting()}${db.name ? ', ' + esc(db.name) : ''}</p><h1>What are we making today?</h1></div><button class="round" id="gear" aria-label="Settings">${I.gear}</button></div>
+      ${top ? `<section class="hero"><button class="h-top" data-p="${top.id}"><span>${top.started ? 'Timer running' : 'Pick up where you left off'}</span><b>${esc(top.name)}</b><span>${esc([top.craft, hours(spent(top))].join(' · '))}</span></button>
+        <div class="h-count"><div><b>${c.n}</b><span>${esc(c.name)}${c.goal ? ` of ${c.goal}` : ''}</span></div><button class="plus1" data-row="${top.id}" aria-label="Add 1 to ${esc(top.name)}">+1</button></div></section>`
+        : `<section class="hero empty">${I.yarn}<b>${db.projects.length ? 'Ready for something new?' : 'Start your first project'}</b><p>Knit, crochet, sew or felt. Keep track of rows, time and materials.</p><button class="btn cream block" id="add">Start a project</button></section>`}
+      ${top ? `<div class="head"><h2>${rest.length ? 'Also in progress' : 'Something new?'}</h2><button class="btn sm" id="add">New project</button></div>` : ''}
+      ${rest.length ? `<div class="list">${rest.map((p) => `<div class="card item"><button class="item grow" data-p="${p.id}">${thumb(p, I.folder)}<span class="txt"><b>${esc(p.name)}</b><span>${sub(p)}</span></span></button><button class="plus1" data-row="${p.id}" aria-label="Add 1 to ${esc(p.name)}">+1</button></div>`).join('')}</div>` : ''}
+      ${can.length ? `<h2>You can make these now</h2><div class="list">${can.slice(0, 3).map((p) => `<button class="card item" data-t="${p.id}">${thumb(p, I.book)}<span class="txt"><b>${esc(p.name)}</b><span>Your stash covers it</span></span></button>`).join('')}</div>` : ''}
+      <button class="card promo" data-go="studio"><span class="grow"><b>Try colors in 3D</b><span>Spin a sweater, swap its colors, or pull them from a photo.</span></span>${I.sweater}</button>
+      <div class="stats"><div><b>${db.projects.filter((p) => p.status === 'Finished').length}</b><span>finished</span></div><div><b>${fmt(skeins)}</b><span>skeins</span></div><div><b>${Math.round(db.projects.reduce((s, p) => s + spent(p), 0) / 3600000)}</b><span>hours</span></div></div>
     </div>`;
     $('#gear').onclick = settings; $('#add').onclick = () => editProject();
     $$('[data-p]').forEach((b) => (b.onclick = () => go('projects', b.dataset.p)));
@@ -556,12 +553,12 @@ const screens = {
     const k = ui.stash, M = META[k], list = sorted(db[k]);
     const skeins = db.yarn.reduce((s, y) => s + (Number(y.skeins) || 0), 0), meters = db.yarn.reduce((s, y) => s + (y.skeins * y.meters || 0), 0);
     view.innerHTML = `<div class="page">
-      <div class="top"><span></span><div class="seg">${[['yarn', 'Garn'], ['mats', 'Stoff'], ['tools', 'Verktøy']].map(([s, l]) => `<button data-s="${s}" class="${s === k ? 'on' : ''}">${l}</button>`).join('')}</div><button class="round" id="add" aria-label="Legg til">${I.plus}</button></div>
-      <h1>${M.title}</h1>
-      ${k === 'yarn' ? `<div class="stats"><div><b>${fmt(skeins)}</b><span>nøster</span></div><div><b>${fmt(Math.round(meters))}</b><span>meter</span></div></div>` : ''}
-      ${searchBar('Søk i lageret')}
-      ${list.length ? `<div class="list">${list.map((x) => `<button class="card item" data-id="${x.id}">${k === 'tools' ? `<span class="dot">${I.needle}</span>` : `<span class="dot" style="background:${esc(x.color)}"></span>`}<span class="txt"><b>${esc(x.name)}</b><span>${esc((k === 'yarn' ? [x.brand, x.weight, x.meters ? `${x.meters} m` : ''] : [no(x.kind), x.size]).filter(Boolean).join(' · '))}</span></span>${M.amount ? `<span class="pill ${x[M.amount] > 0 ? 'idle' : 'wip'}">${x[M.amount] > 0 ? `${fmt(x[M.amount])} ${esc(M.unit(x))}` : 'Tomt'}</span>` : ''}</button>`).join('')}</div>`
-        : `<div class="dashed"><h2>${ui.q ? 'Ingen treff' : 'Her er det tomt'}</h2><button class="btn" id="add2">Legg til ${M.one}</button></div>`}
+      <div class="head"><h1>${M.title}</h1><button class="round" id="add" aria-label="Add">${I.plus}</button></div>
+      <div class="seg wide">${[['yarn', 'Yarn'], ['mats', 'Fabric'], ['tools', 'Tools']].map(([s, l]) => `<button data-s="${s}" class="${s === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${k === 'yarn' ? `<div class="stats"><div><b>${fmt(skeins)}</b><span>skeins</span></div><div><b>${fmt(Math.round(meters))}</b><span>meters</span></div></div>` : ''}
+      ${searchBar('Search your stash')}
+      ${list.length ? `<div class="list">${list.map((x) => `<button class="card item" data-id="${x.id}">${k === 'tools' ? `<span class="dot">${I.needle}</span>` : `<span class="dot" style="background:${esc(x.color)}"></span>`}<span class="txt"><b>${esc(x.name)}</b><span>${esc((k === 'yarn' ? [x.brand, x.weight, x.meters ? `${x.meters} m` : ''] : [x.kind, x.size]).filter(Boolean).join(' · '))}</span></span>${M.amount ? `<span class="pill ${x[M.amount] > 0 ? 'idle' : 'wip'}">${x[M.amount] > 0 ? `${fmt(x[M.amount])} ${esc(M.unit(x))}` : 'Used up'}</span>` : ''}</button>`).join('')}</div>`
+        : `<div class="dashed"><h2>${ui.q ? 'Nothing matches' : 'Nothing here yet'}</h2><button class="btn" id="add2">Add ${M.one}</button></div>`}
     </div>`;
     $('#add').onclick = () => editStash(k); if ($('#add2')) $('#add2').onclick = () => editStash(k);
     $$('[data-s]').forEach((b) => (b.onclick = () => { ui.stash = b.dataset.s; ui.q = ''; render(); }));
@@ -573,11 +570,10 @@ const screens = {
     const cur = db.projects.find((p) => p.id === ui.open); if (cur) { projectPage(cur); return; }
     const list = sorted(db.projects);
     view.innerHTML = `<div class="page">
-      <div class="top"><span></span><span class="mascot">${I.yarn}</span><button class="round" id="add" aria-label="Nytt prosjekt">${I.plus}</button></div>
-      <h1>Mine prosjekter</h1>
-      ${searchBar('Søk i prosjekter')}
+      <div class="head"><h1>Projects</h1><button class="round" id="add" aria-label="New project">${I.plus}</button></div>
+      ${searchBar('Search projects')}
       ${list.length ? `<div class="list">${list.map((p) => `<button class="card item" data-id="${p.id}">${thumb(p, I.folder)}<span class="txt"><b>${esc(p.name)}</b><span>${sub(p)}</span></span>${statusPill(p.status)}</button>`).join('')}</div>`
-        : `<p class="sub">${ui.q ? 'Ingen prosjekter passer søket' : 'Strikking, hekling, sying og filting på ett sted'}</p><div class="stack" style="align-items:center"><button class="btn" id="add2">+ Nytt prosjekt</button></div>`}
+        : `<p class="sub">${ui.q ? 'No projects match your search' : 'Knitting, crochet, sewing and felting in one place'}</p><div class="stack" style="align-items:center"><button class="btn" id="add2">New project</button></div>`}
     </div>`;
     $('#add').onclick = () => editProject(); if ($('#add2')) $('#add2').onclick = () => editProject();
     $$('[data-id]').forEach((b) => (b.onclick = () => go(tab, b.dataset.id)));
@@ -588,14 +584,14 @@ const screens = {
     const cur = db.patterns.find((p) => p.id === ui.open); if (cur) { patternPage(cur); return; }
     const f = ui.filter, list = sorted(db.patterns).filter((p) => f === 'all' || (f === 'can' ? match(p)?.ok : f === 'queue' ? p.queue : (p.craft || 'Knitting') === f));
     view.innerHTML = `<div class="page">
-      <div class="head"><h1 style="text-align:left">Oppskrifter</h1><button class="round" id="add" aria-label="Ny oppskrift">${I.plus}</button></div>
-      ${searchBar('Søk i oppskrifter')}
-      ${chips([['all', 'Alle'], ['can', 'Med det jeg har'], ['queue', 'Vil lage'], ...CRAFTS.slice(0, 4).map((c) => [c, no(c)])], f, 'f')}
-      ${list.length ? `<div class="list">${list.map((p) => `<button class="card item" data-id="${p.id}">${thumb(p, I.book)}<span class="txt"><b>${esc(p.name)}</b><span>${esc([p.designer, no(p.craft), no(p.kind)].filter(Boolean).join(' · '))}</span></span>${match(p)?.ok ? '<span class="pill">Har nok</span>' : ''}</button>`).join('')}</div>`
-        : `<div class="card promo"><div class="grow"><h3>${db.patterns.length ? 'Ingen treff' : 'Ingen oppskrifter ennå'}</h3><p>${f === 'can' ? 'Oppskrifter vises her når du har lagt inn meter garn eller stoff, og lageret ditt holder.' : 'Legg inn en PDF, så blir den til en guide steg for steg.'}</p><button class="btn sm" id="add2">Ny oppskrift</button></div></div>`}
-      <div class="head"><h2>Mine design</h2><button class="btn sm ghost" data-go="studio">Åpne studio</button></div>
+      <div class="head"><h1>Patterns</h1><button class="round" id="add" aria-label="New pattern">${I.plus}</button></div>
+      ${searchBar('Search patterns')}
+      ${chips([['all', 'All'], ['can', 'From my stash'], ['queue', 'Want to make'], ...CRAFTS.slice(0, 4).map((c) => [c, c])], f, 'f')}
+      ${list.length ? `<div class="list">${list.map((p) => `<button class="card item" data-id="${p.id}">${thumb(p, I.book)}<span class="txt"><b>${esc(p.name)}</b><span>${esc([p.designer, p.craft, p.kind].filter(Boolean).join(' · '))}</span></span>${match(p)?.ok ? '<span class="pill">In stash</span>' : ''}</button>`).join('')}</div>`
+        : `<div class="card promo"><div class="grow"><h3>${db.patterns.length ? 'Nothing matches' : 'No patterns yet'}</h3><p>${f === 'can' ? 'Patterns show up here once you have entered meters of yarn or fabric and your stash covers them.' : 'Add a PDF and it becomes a step by step guide.'}</p><button class="btn sm" id="add2">New pattern</button></div></div>`}
+      <div class="head"><h2>My designs</h2><button class="btn sm ghost" data-go="studio">Open studio</button></div>
       ${db.designs.length ? `<div class="grid2">${db.designs.slice().reverse().map((d) => `<button class="design" data-d="${d.id}"><img src="${d.thumb}" alt=""><b>${esc(d.name)}</b></button>`).join('')}</div>`
-        : '<p class="muted">Gensere du lagrer i studioet, havner her.</p>'}
+        : '<p class="muted">Sweaters you save in the studio show up here.</p>'}
     </div>`;
     $('#add').onclick = () => editPattern(); if ($('#add2')) $('#add2').onclick = () => editPattern();
     $$('[data-f]').forEach((b) => (b.onclick = () => { ui.filter = b.dataset.f; const x = $('.scroller').scrollLeft; render(); $('.scroller').scrollLeft = x; }));
@@ -609,9 +605,9 @@ const screens = {
 
 function openDesign(d) {
   sheet(`<h2>${esc(d.name)}</h2><img src="${d.thumb}" alt="" style="width:60%;align-self:center">
-    <button class="btn block" id="d-open">Åpne i studio</button>
-    <button class="btn ghost block" id="d-pro">Start et prosjekt</button>
-    <button class="btn sm danger block" id="d-del">Slett</button>`, (el, close) => {
+    <button class="btn block" id="d-open">Open in studio</button>
+    <button class="btn ghost block" id="d-pro">Start a project</button>
+    <button class="btn sm danger block" id="d-del">Delete</button>`, (el, close) => {
     $('#d-open', el).onclick = () => { db.current = structuredClone(d.design); ui.photo = null; ui.seg = null; save(); close(); go('studio'); };
     $('#d-pro', el).onclick = () => { close(); editProject(null, { name: d.name }); };
     confirmTap($('#d-del', el), () => { db.designs = db.designs.filter((x) => x !== d); save(); close(); render(); });
@@ -619,14 +615,14 @@ function openDesign(d) {
 }
 
 /* ---------- studio ---------- */
-const SWATCHES = ['#f7ebe4', '#e8d5b5', '#f2c94c', '#f2994a', '#f4511e', '#d7263d', '#6b1d22', '#f3a6b8', '#b06ab3', '#5b3f8c', '#7f9fe0', '#2f5aa8', '#1d2f55', '#7ecbc0', '#2e8b6f', '#3d5a35', '#8a6a4f', '#4a3528', '#9aa0a6', '#2b2b2e'];
-const ZONE_LABEL = { body: 'Bol', sleeves: 'Ermer', collar: 'Hals', cuffs: 'Mansjetter', hem: 'Vrangbord' };
+const SWATCHES = ['#f3e6cf', '#e8d5b5', '#f2c94c', '#f2994a', '#f4511e', '#d7263d', '#6b1d22', '#f3a6b8', '#b06ab3', '#5b3f8c', '#7f9fe0', '#2f5aa8', '#1d2f55', '#7ecbc0', '#2e8b6f', '#93ab6b', '#5a6e3c', '#8a6a4f', '#4a3528', '#9aa0a6', '#2b2b2e'];
+const ZONE_LABEL = { body: 'Body', sleeves: 'Sleeves', collar: 'Collar', cuffs: 'Cuffs', hem: 'Hem' };
 
 function areas() {
   const d = db.current;
   const ribs = ['collar', 'cuffs', 'hem'].map((z) => ({ id: z, label: ZONE_LABEL[z], color: d.zones[z] }));
-  if (!d.pattern) return [{ id: 'body', label: 'Bol', color: d.zones.body }, { id: 'sleeves', label: 'Ermer', color: d.zones.sleeves }, ...ribs];
-  const word = d.pattern.kind === 'photo' ? 'Farge ' : 'Stripe ';
+  if (!d.pattern) return [{ id: 'body', label: 'Body', color: d.zones.body }, { id: 'sleeves', label: 'Sleeves', color: d.zones.sleeves }, ...ribs];
+  const word = d.pattern.kind === 'photo' ? 'Color ' : 'Stripe ';
   return [...d.pattern.palette.map((c, i) => ({ id: 'p' + i, label: word + (i + 1), color: c })), ...(d.pattern.rib ? [] : ribs)];
 }
 function paintPhoto() {
@@ -648,7 +644,7 @@ function setColor(hex) { putColor(hex); save(); panel(); }
 function setPattern(kind) {
   const d = db.current, R = 48;
   const base = d.pattern ? d.pattern.palette[0] : d.zones.body;
-  const second = d.pattern?.palette[1] || (base.toLowerCase() === '#f7ebe4' ? '#6b1d22' : '#f7ebe4');
+  const second = d.pattern?.palette[1] || (base.toLowerCase() === '#f3e6cf' ? '#5a6e3c' : '#f3e6cf');
   if (kind === 'solid') { d.zones.body = d.zones.sleeves = base; d.pattern = null; ui.area = 'body'; }
   else {
     const rows = Array.from({ length: R }, (_, i) => (kind === 'stripes' ? Math.floor(i / 4) % 2 : kind === 'wide' ? Math.floor(i / 9) % 2 : i < 19 ? 0 : 1));
@@ -659,11 +655,11 @@ function setPattern(kind) {
 
 function colorRows(list) {
   const cur = (list.find((a) => a.id === ui.area) || {}).color?.toLowerCase();
-  return `<div class="scroller" role="tablist" aria-label="Del som skal farges">
-      <button class="chip ${ui.area === 'all' ? 'on' : ''}" data-a="all">Hele genseren</button>
+  return `<div class="scroller" role="tablist" aria-label="Area to color">
+      <button class="chip ${ui.area === 'all' ? 'on' : ''}" data-a="all">Whole sweater</button>
       ${list.map((a) => `<button class="chip ${a.id === ui.area ? 'on' : ''}" data-a="${a.id}"><i style="background:${esc(a.color)}"></i>${a.label}</button>`).join('')}</div>
-    <div class="scroller"><label class="sw custom" title="Valgfri farge"><input type="color" id="st-custom" value="${esc(cur || '#7f9fe0')}" aria-label="Velg valgfri farge"></label>
-      ${SWATCHES.map((c) => `<button class="sw ${c === cur ? 'on' : ''}" data-c="${c}" style="background:${c}" aria-label="Farge ${c}"></button>`).join('')}</div>`;
+    <div class="scroller"><label class="sw custom" title="Any color"><input type="color" id="st-custom" value="${esc(cur || '#7f9fe0')}" aria-label="Pick any color"></label>
+      ${SWATCHES.map((c) => `<button class="sw ${c === cur ? 'on' : ''}" data-c="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}</div>`;
 }
 function bindColorRows(body) {
   $$('[data-a]', body).forEach((b) => (b.onclick = () => { ui.area = b.dataset.a; panel(); }));
@@ -684,18 +680,18 @@ function panel() {
   $('#stage')?.classList.toggle('photo-on', big);
   if (ui.mode === 'colors') {
     const kind = d.pattern?.kind || 'solid';
-    body.innerHTML = colorRows(list) + `<div class="opt"><span>Mønster</span><div class="seg">${[['solid', 'Ensfarget'], ['stripes', 'Striper'], ['wide', 'Brede'], ['block', 'Blokk']].map(([k, l]) => `<button data-k="${k}" class="${k === kind ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
+    body.innerHTML = colorRows(list) + `<div class="opt"><span>Pattern</span><div class="seg">${[['solid', 'Solid'], ['stripes', 'Stripes'], ['wide', 'Wide'], ['block', 'Block']].map(([k, l]) => `<button data-k="${k}" class="${k === kind ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
     $$('[data-k]', body).forEach((b) => (b.onclick = () => setPattern(b.dataset.k)));
     bindColorRows(body);
   } else if (ui.mode === 'shape') {
     const seg = (label, key, opts) => `<div class="opt"><span>${label}</span><div class="seg">${opts.map(([k, l]) => `<button data-key="${key}" data-v="${k}" class="${d[key] === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
-    body.innerHTML = seg('Passform', 'fit', [['slim', 'Smal'], ['regular', 'Vanlig'], ['oversized', 'Vid']])
-      + seg('Lengde', 'length', [['cropped', 'Kort'], ['regular', 'Vanlig'], ['long', 'Lang']])
-      + seg('Hals', 'neck', [['crew', 'Rund hals'], ['turtle', 'Høy hals']]);
+    body.innerHTML = seg('Fit', 'fit', [['slim', 'Slim'], ['regular', 'Regular'], ['oversized', 'Oversized']])
+      + seg('Length', 'length', [['cropped', 'Cropped'], ['regular', 'Regular'], ['long', 'Long']])
+      + seg('Neck', 'neck', [['crew', 'Crew neck'], ['turtle', 'Turtleneck']]);
     $$('[data-key]', body).forEach((b) => (b.onclick = () => { d[b.dataset.key] = b.dataset.v; save(); studio?.build(); panel(); }));
   } else if (ui.photo) {
     body.innerHTML = colorRows(list) + `<div class="photo-pane"><div class="row">
-      <label class="btn sm ghost grow" for="st-file">Nytt bilde</label><button class="btn sm ghost grow" id="st-orig">Nullstill</button><button class="btn sm grow" id="st-dl">Lagre</button></div>
+      <label class="btn sm ghost grow" for="st-file">New photo</label><button class="btn sm ghost grow" id="st-orig">Reset</button><button class="btn sm grow" id="st-dl">Save</button></div>
       <input type="file" id="st-file" accept="image/*" hidden></div>`;
     bindColorRows(body);
     $('#st-file').onchange = (e) => e.target.files[0] && usePhoto(e.target.files[0]);
@@ -703,8 +699,8 @@ function panel() {
     $('#st-dl').onclick = savePhoto;
   } else {
     body.innerHTML = `<div class="photo-pane">
-      <p>Last opp et bilde med plagget i midten. Appen finner plagget og fargene i mønsteret. Trykk på en farge i bildet og velg en ny, så endres bare plagget. 3D-genseren får samme mønster.</p>
-      <label class="btn sm" for="st-file">Last opp bilde</label>
+      <p>Upload a photo with the garment in the middle. The app finds the garment and its pattern colors. Tap a color in the photo and pick a new one, and only the garment changes. The 3D sweater gets the same pattern.</p>
+      <label class="btn sm" for="st-file">Upload a photo</label>
       <input type="file" id="st-file" accept="image/*" hidden></div>`;
     $('#st-file').onchange = (e) => e.target.files[0] && usePhoto(e.target.files[0]);
   }
@@ -712,26 +708,26 @@ function panel() {
 
 async function usePhoto(file) {
   const { loadPhoto } = await import('./photo.js');
-  try { ui.photo = await loadPhoto(file); } catch { toast('Filen kunne ikke åpnes som bilde'); return; }
+  try { ui.photo = await loadPhoto(file); } catch { toast('That file could not be opened as a photo'); return; }
   ui.seg = null; showPhoto(); applyPhoto();
 }
 async function applyPhoto() {
   const { analyze } = await import('./photo.js');
   if (ui.seg) ui.photo.getContext('2d').putImageData(ui.seg.orig, 0, 0); // analyze the untouched photo
   const r = analyze(ui.photo);
-  if (!r) { toast('Fant ikke plagget i bildet. Prøv et med rolig bakgrunn.'); panel(); return; }
+  if (!r) { toast('Could not find the garment in this photo. Try one with a plain background.'); panel(); return; }
   const d = db.current; d.zones = r.zones; d.pattern = r.pattern; ui.seg = r.seg;
   ui.area = r.pattern ? 'p0' : 'all';
   save(); refresh(); panel();
-  toast(r.pattern ? `Fant ${r.pattern.palette.length} farger. Trykk på en i bildet og velg en ny.` : 'Velg en ny farge til plagget');
+  toast(r.pattern ? `Found ${r.pattern.palette.length} colors. Tap one in the photo, then pick a new one.` : 'Pick a new color for the garment');
 }
-const savePhoto = () => shareCanvas(ui.photo, 'genser-ny-farge.jpg');
+const savePhoto = () => shareCanvas(ui.photo, 'recolored.jpg');
 function showPhoto() {
   const stage = $('#stage'); if (!stage) return;
   $('.photo', stage)?.remove();
   if (!ui.photo) return;
   const box = document.createElement('div'); box.className = 'photo';
-  box.append(ui.photo); box.insertAdjacentHTML('beforeend', '<span>bildet ditt</span>');
+  box.append(ui.photo); box.insertAdjacentHTML('beforeend', '<span>your photo</span>');
   stage.append(box);
   ui.photo.onpointerdown = async (e) => {
     e.stopPropagation();
@@ -740,7 +736,7 @@ function showPhoto() {
     const { labelAt } = await import('./photo.js');
     const r = ui.photo.getBoundingClientRect();
     const k = labelAt(ui.photo, ui.seg, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
-    if (k === 255) { toast('Trykk på selve plagget'); return; }
+    if (k === 255) { toast('Tap on the garment itself'); return; }
     const a = ui.seg.areas[k], pat = db.current.pattern;
     ui.area = a[0] === 'p' || a === 'body' ? (pat ? 'p' + ((Number(a.slice(1)) || 0) % pat.palette.length) : 'all') : a;
     panel();
@@ -749,21 +745,21 @@ function showPhoto() {
 
 function renderStudio() {
   view.innerHTML = `<div class="studio">
-    <div class="top"><button class="round" id="st-reset" aria-label="Start på nytt">${I.reset}</button><h2>Fargestudio</h2><button class="round" id="st-save" aria-label="Lagre design">${I.save}</button></div>
-    <div class="stage" id="stage"><div class="loading">Nøster garnet…</div><div class="hint">Dra for å snurre · trykk på en del</div></div>
+    <div class="top"><button class="round" id="st-reset" aria-label="Start over">${I.reset}</button><h2>Color studio</h2><button class="round" id="st-save" aria-label="Save design">${I.save}</button></div>
+    <div class="stage" id="stage"><div class="loading">Winding the yarn…</div><div class="hint">Drag to spin · tap a part</div></div>
     <div class="panel"><div class="body" id="st-body"></div>
-      <div class="modes"><button data-m="colors">Farger</button><button data-m="shape">Form</button><button data-m="photo">Fra bilde</button></div></div>
+      <div class="modes"><button data-m="colors">Colors</button><button data-m="shape">Shape</button><button data-m="photo">From photo</button></div></div>
   </div>`;
   $$('.modes button').forEach((b) => (b.onclick = () => { ui.mode = b.dataset.m; panel(); }));
-  $('#st-reset').onclick = () => { db.current = DEFAULT_DESIGN(); ui.photo = null; ui.seg = null; ui.area = 'body'; save(); showPhoto(); studio.design = db.current; studio.build(); panel(); toast('Ny genser er klar'); };
+  $('#st-reset').onclick = () => { db.current = DEFAULT_DESIGN(); ui.photo = null; ui.seg = null; ui.area = 'body'; save(); showPhoto(); studio.design = db.current; studio.build(); panel(); toast('Started a fresh sweater'); };
   $('#st-save').onclick = () => {
     if (!studio) return;
     const thumb = studio.snapshot();
-    sheet(`<h2>Lagre design</h2><img src="${thumb}" alt="" style="width:55%;align-self:center"><form class="stack"><label class="field">Navn<input id="f-dname" required value="Genser ${db.designs.length + 1}" autocomplete="off"></label><button class="btn block">Lagre i Mine design</button></form>`, (el, close) => {
+    sheet(`<h2>Save design</h2><img src="${thumb}" alt="" style="width:55%;align-self:center"><form class="stack"><label class="field">Name<input id="f-dname" required value="Sweater ${db.designs.length + 1}" autocomplete="off"></label><button class="btn block">Save to My designs</button></form>`, (el, close) => {
       $('form', el).addEventListener('submit', (e) => {
         e.preventDefault();
-        db.designs.push({ id: uid(), at: Date.now(), name: $('#f-dname', el).value.trim() || 'Genser', thumb, design: structuredClone(db.current) });
-        save(); close(); toast('Lagret under Oppskrifter → Mine design');
+        db.designs.push({ id: uid(), at: Date.now(), name: $('#f-dname', el).value.trim() || 'Sweater', thumb, design: structuredClone(db.current) });
+        save(); close(); toast('Saved to Patterns → My designs');
       });
     });
   };
@@ -778,7 +774,7 @@ function renderStudio() {
     });
     stage.addEventListener('pointerdown', () => { $('.hint', stage).style.opacity = 0; }, { once: true });
     showPhoto(); panel();
-  }).catch(() => { $('.loading', stage).textContent = '3D-visningen kunne ikke starte på denne enheten.'; });
+  }).catch(() => { $('.loading', stage).textContent = 'The 3D view could not start on this device.'; });
 }
 
 /* ---------- routing ---------- */

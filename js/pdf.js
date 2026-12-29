@@ -45,7 +45,7 @@ export async function view(buf, box) {
   return { pages: doc.numPages, close: () => { io.disconnect(); doc.destroy(); } };
 }
 
-// Teksten i PDF-en, linje for linje. Tom for skannede PDF-er uten tekst.
+// The text of the PDF, line by line. Empty for scanned PDFs.
 export async function text(buf) {
   const doc = await load(buf);
   try {

@@ -1,5 +1,5 @@
-// Oppskriftsleser: finner størrelser, plukker tallene for valgt størrelse, deler teksten i steg
-// og forklarer forkortelser. Faste regler, ingen nettverkskall.
+// Pattern reader: finds sizes, picks the numbers for the chosen size, splits the text into steps
+// and explains abbreviations. Fixed rules, no network calls. Reads English and Norwegian patterns.
 
 const NUM = String.raw`\d+(?:[.,]\d+)?(?:\s?[½¼¾])?`;
 // 88 (96, 104) 112  |  88 (96) 104 (112)  |  88/96/104  |  88-96-104
@@ -10,7 +10,7 @@ export function parseSizes(s) {
   if (!s) return [];
   const letters = s.match(SIZE);
   if (letters && letters.length > 1) return [...new Set(letters.map((x) => x.toUpperCase()))];
-  // alder og numre: "2 (4, 6, 8) år", "36-38-40"
+  // ages and numbers: "2 (4, 6, 8) år", "36-38-40"
   const out = s.split(/[()[\],;|]+|\s[-–]\s|(?<=\d)[-–/](?=\d)/).map((x) => x.trim()).filter((x) => x && x.length < 14);
   return out.length > 1 ? out : [];
 }
@@ -28,16 +28,16 @@ export function findSizes(text) {
   return [];
 }
 
-// Deler teksten i biter { t, hit, all }. hit = tall valgt for størrelse nr. idx av n.
+// Splits text into parts { t, hit, all }. hit = the number picked for size idx of n.
 export function pickSize(text, n, idx) {
   const out = []; let last = 0;
   if (n > 1) for (const m of text.matchAll(GROUP)) {
     let raw = m[0], tail = '';
     if (/[)\]]$/.test(raw) && (raw.match(/[(\[]/g) || []).length < (raw.match(/[)\]]/g) || []).length) { tail = raw.slice(-1); raw = raw.slice(0, -1); }
     const plainDash = !/[(\[,/]/.test(raw);
-    if (n === 2 && plainDash) continue; // "2-3" er som regel et intervall
+    if (n === 2 && plainDash) continue; // "2-3" is usually a range
     let nums = raw.match(new RegExp(NUM, 'g'));
-    if (nums.length !== n) nums = raw.match(/\d+/g); // "96,104" uten mellomrom er to tall
+    if (nums.length !== n) nums = raw.match(/\d+/g); // "96,104" without a space is two numbers
     if (nums.length !== n) continue;
     if (m.index > last) out.push({ t: text.slice(last, m.index) });
     out.push({ t: nums[idx], hit: true, all: raw });
@@ -73,94 +73,96 @@ export function language(text) {
   return c(/\b(?:og|masker|pinne[nr]?|omg|strikk|rett|vrang|fell|hekle?|stoff|sy|til)\b/gi) > c(/\b(?:and|the|stitch(?:es)?|rows?|knit|with|sts?|fabric|to)\b/gi) ? 'no' : 'en';
 }
 
-// Forslag til skjemaet. Bare det som står tydelig i teksten.
+// Suggestions for the form. Only what the text states clearly.
 export function details(text) {
   const flat = text.replace(/\s+/g, ' ');
   const gauge = flat.match(/\d+(?:[.,]\d+)?\s*(?:sts?|stitches|masker|m|fm|sc|dc)\b[^.]{0,60}?(?:10\s*(?:x\s*10\s*)?cm|4\s*(?:"|”|in(?:ch(?:es)?)?\b))/i);
   const mm = [...new Set([...flat.matchAll(/\b(\d{1,2}(?:[.,]\d+)?)\s*mm\b/gi)].map((m) => m[1].replace(',', '.')))].filter((x) => +x >= 1.5 && +x <= 20).slice(0, 4);
   const low = flat.toLowerCase();
   const weight = [['Lace', /\blace[- ]?weight\b/], ['Fingering', /\bfingering\b|\bsock weight\b/], ['Sport', /\bsport[- ]?weight\b/], ['DK', /\bdk\b|double knitting/], ['Worsted', /\bworsted\b/], ['Aran', /\baran\b/], ['Bulky', /\bbulky\b|\bchunky\b/]].find(([, re]) => re.test(low));
-  return { sizes: findSizes(text), gauge: gauge ? gauge[0].trim() : '', tools: mm.map((x) => x.replace('.', ',') + ' mm').join(', '), weight: weight ? weight[0] : '' };
+  return { sizes: findSizes(text), gauge: gauge ? gauge[0].trim() : '', tools: mm.map((x) => x + ' mm').join(', '), weight: weight ? weight[0] : '' };
 }
 
 const K = 'Knitting', C = 'Crochet', S = 'Sewing', F = 'Felting';
-// [regex, språk, håndverk, forklaring]
+// [regex, language, craft, explanation]
 const TERMS = [
-  [/\bk(\d+)tog\b/i, 'en', K, (m) => `Strikk ${m[1]} masker rett sammen. Feller ${m[1] - 1}, og fellingen heller mot høyre.`],
-  [/\bp(\d+)tog\b/i, 'en', K, (m) => `Strikk ${m[1]} masker vrang sammen. Feller ${m[1] - 1}.`],
-  [/\bssk\b/i, 'en', K, 'Løft 2 masker rett over, én og én, og strikk dem vridd rett sammen. Feller 1, og fellingen heller mot venstre.'],
-  [/\bskp\b|\bpsso\b/i, 'en', K, 'Ta 1 maske løs av, strikk videre som beskrevet, og trekk den løse masken over. Feller 1.'],
-  [/\bk(\d+)\b/i, 'en', K, (m) => `Strikk ${m[1]} rett.`],
-  [/\bp(\d+)\b/i, 'en', K, (m) => `Strikk ${m[1]} vrang.`],
-  [/\byo\b|\byarn over\b/i, 'en', K, 'Kast: legg tråden over pinnen. Gir 1 ny maske og et hull.'],
-  [/\bm1l\b/i, 'en', K, 'Øk 1 som heller mot venstre: løft tråden mellom maskene forfra og strikk den vridd rett.'],
-  [/\bm1r\b/i, 'en', K, 'Øk 1 som heller mot høyre: løft tråden mellom maskene bakfra og strikk den rett.'],
-  [/\bm1\b/i, 'en', K, 'Øk 1 maske med tråden mellom to masker.'],
-  [/\bkfb\b/i, 'en', K, 'Strikk først foran og så bak i samme maske. Øker 1.'],
-  [/\bsl\s?\d+\b|\bslip\b/i, 'en', K, 'Ta masken løst over på høyre pinne uten å strikke den.'],
-  [/\btbl\b/i, 'en', K, 'Strikk i bakre maskebue, altså vridd maske.'],
-  [/\bwyif\b/i, 'en', K, 'Med tråden foran arbeidet.'],
-  [/\bwyib\b/i, 'en', K, 'Med tråden bak arbeidet.'],
-  [/\bpm\b|\bplace marker\b/i, 'en', K, 'Sett en maskemarkør på pinnen.'],
-  [/\bsm\b|\bslip marker\b/i, 'en', K, 'Flytt markøren over på den andre pinnen.'],
-  [/\bco\b|\bcast on\b/i, 'en', K, 'Legg opp masker.'],
-  [/\bbo\b|\bbind off\b|\bcast off\b/i, 'en', K, 'Fell av masker.'],
-  [/\bst st\b|\bstockinette\b|\bstocking stitch\b/i, 'en', K, 'Glattstrikk: rett på retten og vrang på vrangen. Bare rett når du strikker rundt.'],
-  [/\bgarter\b/i, 'en', K, 'Rillestrikk: rett på alle pinner frem og tilbake.'],
-  [/\brib(?:bing)?\b/i, 'en', K, 'Vrangbord: veksle mellom rett og vrang som oppgitt.'],
-  [/\bw&t\b|\bwrap (?:and|&) turn\b/i, 'en', K, 'Forkortet rad: legg tråden rundt neste maske og snu arbeidet.'],
-  [/\bpick up and knit\b/i, 'en', K, 'Plukk opp nye masker langs kanten og strikk dem rett.'],
-  [/\brs\b|\bright side\b/i, 'en', K + C, 'Retten, siden som skal synes.'],
-  [/\bws\b|\bwrong side\b/i, 'en', K + C, 'Vrangen, baksiden av arbeidet.'],
-  [/\bat the same time\b/i, 'en', '', 'NB: Her skjer to ting samtidig. Les hele steget og det neste før du går videre.'],
-  [/\bwork even\b/i, 'en', K + C, 'Fortsett uten å øke eller felle.'],
-  [/\bsc(\d+)tog\b/i, 'en', C, (m) => `Hekle ${m[1]} fastmasker sammen. Feller ${m[1] - 1}.`],
-  [/\bsl st\b|\bslip stitch\b/i, 'en', C, 'Kjedemaske (kjm).'],
-  [/\bsc\b|\bsingle crochet\b/i, 'en', C, 'Fastmaske (fm).'],
-  [/\bhdc\b/i, 'en', C, 'Halvstav (hst).'],
-  [/\bdc\b|\bdouble crochet\b/i, 'en', C, 'Stav (st) i amerikanske oppskrifter. I britiske betyr det fastmaske.'],
-  [/\btr\b|\btreble\b/i, 'en', C, 'Dobbeltstav i amerikanske oppskrifter. I britiske betyr det stav.'],
-  [/\bch\s?\d*\b|\bchain\b/i, 'en', C, 'Luftmaske (lm).'],
-  [/\bmr\b|\bmagic (?:ring|circle)\b/i, 'en', C, 'Magisk ring: en trådløkke du hekler i og strammer til.'],
-  [/\bblo\b/i, 'en', C, 'Hekle bare i bakre maskebue.'],
-  [/\bflo\b/i, 'en', C, 'Hekle bare i fremre maskebue.'],
-  [/\binc\b|\bincrease\b/i, 'en', K + C, 'Øk antall masker.'],
-  [/\bdec\b|\bdecrease\b/i, 'en', K + C, 'Fell, altså gjør færre masker.'],
-  [/\*/, '', K + C, 'Stjerne: gjenta det som står mellom stjernene.'],
-  [/\b(\d+) ?r(?:ett)? sm\b|\b(\d+) rett sammen\b/i, 'no', K, (m) => `Strikk ${m[1] || m[2]} masker rett sammen. Feller ${(m[1] || m[2]) - 1}.`],
-  [/\bkast\b/i, 'no', K, 'Legg tråden over pinnen. Gir 1 ny maske og et hull.'],
-  [/\bvridd\b|\bvr r\b/i, 'no', K, 'Strikk i bakre maskebue, så masken vris.'],
-  [/\bvrangbord\b/i, 'no', K, 'Veksle mellom rett og vrang som oppgitt.'],
-  [/\bglattstrikk\b/i, 'no', K, 'Rett på retten og vrang på vrangen. Bare rett når du strikker rundt.'],
-  [/\brillestrikk\b|\briller?\b/i, 'no', K, 'Rett på alle pinner. To pinner blir én rille.'],
-  [/\bfell av\b/i, 'no', K, 'Avslutt maskene: strikk 2 og trekk den første over den andre.'],
-  [/\braglan\w*/i, 'no', K, 'Felling eller øking i skrå linjer mellom bol og ermer.'],
-  [/\bforkortede pinner\b|\bvendepinner?\b/i, 'no', K, 'Snu før pinnen er ferdig, så arbeidet blir høyere på ett sted.'],
-  [/\bomg\b/i, 'no', K + C, 'Omgang, én runde rundt.'],
-  [/\bsamtidig\b/i, 'no', '', 'NB: Her skjer to ting samtidig. Les hele steget og det neste før du går videre.'],
-  [/\blm\b/i, 'no', C, 'Luftmaske: hent tråden gjennom løkken på nålen.'],
-  [/\bkjm\b/i, 'no', C, 'Kjedemaske: stikk ned og hent tråden gjennom alt.'],
-  [/\bfm\b/i, 'no', C, 'Fastmaske: stikk ned, hent tråden, kast og trekk gjennom begge løkkene.'],
-  [/\bhst\b/i, 'no', C, 'Halvstav: kast, stikk ned, hent tråden og trekk gjennom alle tre løkkene.'],
-  [/\bdst\b|\bdobbeltstav\b/i, 'no', C, 'Dobbeltstav: to kast før du stikker ned.'],
-  [/\bst\b|\bstav\b/i, 'no', C, 'Stav: ett kast, stikk ned, hent tråden og trekk gjennom to og to løkker.'],
-  [/\bseam allowance\b|\bsømmonn\b/i, '', S, 'Sømmonn: stoffet mellom sømmen og klippekanten.'],
-  [/\brst\b|\bright sides? together\b|\brette mot rette\b/i, '', S, 'Rette mot rette: legg de pene sidene inn mot hverandre.'],
-  [/\btopstitch\w*|\bstikning\w*/i, '', S, 'Stikning: en synlig søm på retten, nær kanten.'],
-  [/\bbast(?:e|ing)\b|\btråkle?\b/i, '', S, 'Tråkle: sy løst for å holde stoffet på plass. Fjernes etterpå.'],
-  [/\binterfacing\b|\binnleggsstoff\b|\bvlieseline\b/i, '', S, 'Innlegg som strykes eller sys på for å stive av stoffet.'],
-  [/\bgrain ?line\b|\btrådretning\w*/i, '', S, 'Trådretning: pilen på mønsteret skal ligge parallelt med jarekanten.'],
-  [/\bon (?:the )?fold\b|\bmot (?:stoff)?brett\w*/i, '', S, 'Mot stoffbretten: legg stoffet dobbelt og mønsterkanten på bretten. Ikke klipp i bretten.'],
-  [/\bdarts?\b|\binnsnitt\w*/i, '', S, 'Innsnitt: en kileformet søm som gir form.'],
-  [/\bhem\b|\bfald\w*|\bfold opp\b/i, '', S, 'Fald: brett inn kanten og sy den fast.'],
-  [/\bnotch(?:es)?\b|\bpassmerke\w*|\bhakk\b/i, '', S, 'Passmerker: små merker som skal møtes når delene sys sammen.'],
-  [/\bbias\b|\bskråbånd\b|\bpå skrå\b/i, '', S, 'På skrå, 45 grader mot trådretningen. Da blir stoffet elastisk.'],
-  [/\bgather\w*|\brynk\w*/i, '', S, 'Rynk: sy to lange sømmer og dra i trådene så stoffet samles.'],
-  [/\bserge\w*|\boverlock\w*|\bsikksakk\b|\bzigzag\b/i, '', S, 'Sikre kanten så den ikke rakner.'],
-  [/\bneedle felt\w*|\bnålefilt\w*/i, '', F, 'Nålefilting: stikk med filtenål til ullen fester seg. Stikk rett ned, ikke på skrå, så nålen ikke knekker.'],
-  [/\bwet felt\w*|\bvåtfilt\w*|\btov(?:e|es|ing)\b/i, '', F + K, 'Toving: varmt vann, såpe og bevegelse filtrer ullen. Den krymper, så lag en prøvelapp.'],
-  [/\broving\b|\bkardet ull\b|\bcarded\b/i, '', F, 'Kardet ull: løs, ubearbeidet ull som fibrene lett fester seg i.'],
-  [/\bcore wool\b|\bkjerneull\b/i, '', F, 'Kjerneull: rimelig ull til innsiden, som dekkes med farget ull.'],
+  [/\bk(\d+)tog\b/i, 'en', K, (m) => `Knit ${m[1]} stitches together. Decreases ${m[1] - 1} and leans right.`],
+  [/\bp(\d+)tog\b/i, 'en', K, (m) => `Purl ${m[1]} stitches together. Decreases ${m[1] - 1}.`],
+  [/\bssk\b/i, 'en', K, 'Slip 2 stitches knitwise, one at a time, then knit them together through the back. Decreases 1 and leans left.'],
+  [/\bskp\b|\bpsso\b/i, 'en', K, 'Slip 1 stitch, work the next as written, then pass the slipped stitch over. Decreases 1.'],
+  [/\bk(\d+)\b/i, 'en', K, (m) => `Knit ${m[1]}.`],
+  [/\bp(\d+)\b/i, 'en', K, (m) => `Purl ${m[1]}.`],
+  [/\byo\b|\byarn over\b/i, 'en', K, 'Wrap the yarn over the needle. Makes 1 new stitch and a hole.'],
+  [/\bm1l\b/i, 'en', K, 'Make 1 leaning left: lift the strand between stitches from the front and knit it through the back loop.'],
+  [/\bm1r\b/i, 'en', K, 'Make 1 leaning right: lift the strand between stitches from the back and knit it through the front loop.'],
+  [/\bm1\b/i, 'en', K, 'Make 1 new stitch from the strand between two stitches.'],
+  [/\bkfb\b/i, 'en', K, 'Knit into the front and then the back of the same stitch. Increases 1.'],
+  [/\bsl\s?\d+\b|\bslip\b/i, 'en', K, 'Move the stitch to the right needle without working it.'],
+  [/\btbl\b/i, 'en', K, 'Work through the back loop, which twists the stitch.'],
+  [/\bwyif\b/i, 'en', K, 'With the yarn in front of the work.'],
+  [/\bwyib\b/i, 'en', K, 'With the yarn behind the work.'],
+  [/\bpm\b|\bplace marker\b/i, 'en', K, 'Put a stitch marker on the needle.'],
+  [/\bsm\b|\bslip marker\b/i, 'en', K, 'Move the marker across to the other needle.'],
+  [/\bco\b|\bcast on\b/i, 'en', K, 'Put the first stitches on the needle.'],
+  [/\bbo\b|\bbind off\b|\bcast off\b/i, 'en', K, 'Close off the stitches: knit 2, pass the first over the second, and repeat.'],
+  [/\bst st\b|\bstockinette\b|\bstocking stitch\b/i, 'en', K, 'Stockinette: knit on the right side, purl on the wrong side. In the round, knit every round.'],
+  [/\bgarter\b/i, 'en', K, 'Garter stitch: knit every row when working back and forth.'],
+  [/\brib(?:bing)?\b/i, 'en', K, 'Stretchy edge: alternate knit and purl as written.'],
+  [/\bw&t\b|\bwrap (?:and|&) turn\b/i, 'en', K, 'Short row: wrap the yarn around the next stitch and turn the work.'],
+  [/\bpick up and knit\b/i, 'en', K, 'Pull new stitches through along the edge and knit from there.'],
+  [/\brs\b|\bright side\b/i, 'en', K + C, 'Right side, the side meant to be seen.'],
+  [/\bws\b|\bwrong side\b/i, 'en', K + C, 'Wrong side, the back of the work.'],
+  [/\bat the same time\b/i, 'en', '', 'Careful: two things happen at once. Read this whole step and the next before you go on.'],
+  [/\bwork even\b/i, 'en', K + C, 'Continue without increasing or decreasing.'],
+  [/\bsc(\d+)tog\b/i, 'en', C, (m) => `Single crochet ${m[1]} stitches together. Decreases ${m[1] - 1}.`],
+  [/\bsl st\b|\bslip stitch\b/i, 'en', C, 'Slip stitch: insert the hook and pull the yarn through everything.'],
+  [/\bsc\b|\bsingle crochet\b/i, 'en', C, 'Single crochet (US): insert, pull up a loop, pull through both loops.'],
+  [/\bhdc\b/i, 'en', C, 'Half double crochet (US): yarn over, insert, pull up a loop, pull through all three loops.'],
+  [/\bdc\b|\bdouble crochet\b/i, 'en', C, 'Double crochet in US patterns. In UK patterns it means single crochet.'],
+  [/\btr\b|\btreble\b/i, 'en', C, 'Treble crochet in US patterns. In UK patterns it means double crochet.'],
+  [/\bch\s?\d*\b|\bchain\b/i, 'en', C, 'Chain: pull the yarn through the loop on the hook.'],
+  [/\bmr\b|\bmagic (?:ring|circle)\b/i, 'en', C, 'Magic ring: a loop of yarn you crochet into and pull tight.'],
+  [/\bblo\b/i, 'en', C, 'Work in the back loop only.'],
+  [/\bflo\b/i, 'en', C, 'Work in the front loop only.'],
+  [/\binc\b|\bincrease\b/i, 'en', K + C, 'Add stitches.'],
+  [/\bdec\b|\bdecrease\b/i, 'en', K + C, 'Remove stitches.'],
+  [/\*/, '', K + C, 'Star: repeat what is written between the stars.'],
+  // Norwegian patterns, explained in English
+  [/\b(\d+) ?r(?:ett)? sm\b|\b(\d+) rett sammen\b/i, 'no', K, (m) => `Knit ${m[1] || m[2]} together. Decreases ${(m[1] || m[2]) - 1}.`],
+  [/\bkast\b/i, 'no', K, 'Yarn over. Makes 1 new stitch and a hole.'],
+  [/\bvridd\b|\bvr r\b/i, 'no', K, 'Work through the back loop, which twists the stitch.'],
+  [/\bvrangbord\b/i, 'no', K, 'Ribbing: alternate knit and purl as written.'],
+  [/\bglattstrikk\b/i, 'no', K, 'Stockinette: knit on the right side, purl on the wrong side. In the round, knit every round.'],
+  [/\brillestrikk\b|\briller?\b/i, 'no', K, 'Garter stitch: knit every row. Two rows make one ridge.'],
+  [/\blegg opp\b/i, 'no', K, 'Cast on.'],
+  [/\bfell av\b/i, 'no', K, 'Bind off.'],
+  [/\braglan\w*/i, 'no', K, 'Raglan: decreases or increases in slanted lines between body and sleeves.'],
+  [/\bforkortede pinner\b|\bvendepinner?\b/i, 'no', K, 'Short rows: turn before the end of the row so the work gets taller in one place.'],
+  [/\bomg\b/i, 'no', K + C, 'Round.'],
+  [/\bsamtidig\b/i, 'no', '', 'At the same time. Read this whole step and the next before you go on.'],
+  [/\blm\b/i, 'no', C, 'Chain (ch).'],
+  [/\bkjm\b/i, 'no', C, 'Slip stitch (sl st).'],
+  [/\bfm\b/i, 'no', C, 'Single crochet (US sc, UK dc).'],
+  [/\bhst\b/i, 'no', C, 'Half double crochet (US hdc, UK htr).'],
+  [/\bdst\b|\bdobbeltstav\b/i, 'no', C, 'Treble crochet (US tr, UK dtr).'],
+  [/\bst\b|\bstav\b/i, 'no', C, 'Double crochet (US dc, UK tr).'],
+  [/\bseam allowance\b|\bsømmonn\b/i, '', S, 'Seam allowance: the fabric between the seam and the cut edge.'],
+  [/\brst\b|\bright sides? together\b|\brette mot rette\b/i, '', S, 'Right sides together: lay the nice sides facing each other.'],
+  [/\btopstitch\w*|\bstikning\w*/i, '', S, 'Topstitch: a visible seam on the right side, close to the edge.'],
+  [/\bbast(?:e|ing)\b|\btråkle?\b/i, '', S, 'Baste: long loose stitches that hold the fabric in place. Removed afterwards.'],
+  [/\binterfacing\b|\binnleggsstoff\b|\bvlieseline\b/i, '', S, 'Interfacing: a layer ironed or sewn on to stiffen the fabric.'],
+  [/\bgrain ?line\b|\btrådretning\w*/i, '', S, 'Grainline: the arrow on the pattern piece runs parallel to the finished edge of the fabric.'],
+  [/\bon (?:the )?fold\b|\bmot (?:stoff)?brett\w*/i, '', S, 'On the fold: fold the fabric double and place the pattern edge on the fold. Do not cut the fold.'],
+  [/\bdarts?\b|\binnsnitt\w*/i, '', S, 'Dart: a wedge-shaped seam that gives shape.'],
+  [/\bhem\b|\bfald\w*|\bfold opp\b/i, '', S, 'Hem: fold the edge in and sew it down.'],
+  [/\bnotch(?:es)?\b|\bpassmerke\w*|\bhakk\b/i, '', S, 'Notches: small marks that meet when the pieces are sewn together.'],
+  [/\bbias\b|\bskråbånd\b|\bpå skrå\b/i, '', S, 'Bias: 45 degrees to the grain, where the fabric stretches.'],
+  [/\bgather\w*|\brynk\w*/i, '', S, 'Gather: sew two long rows of stitches and pull the threads to bunch the fabric.'],
+  [/\bserge\w*|\boverlock\w*|\bsikksakk\b|\bzigzag\b/i, '', S, 'Finish the edge so it does not fray.'],
+  [/\bneedle felt\w*|\bnålefilt\w*/i, '', F, 'Needle felting: poke with a felting needle until the wool holds. Go straight in and out so the needle does not snap.'],
+  [/\bwet felt\w*|\bvåtfilt\w*|\btov(?:e|es|ing)\b/i, '', F + K, 'Wet felting: warm water, soap and rubbing mat the wool. It shrinks, so make a test piece.'],
+  [/\broving\b|\bkardet ull\b|\bcarded\b/i, '', F, 'Loose, unspun wool with fibres that catch easily.'],
+  [/\bcore wool\b|\bkjerneull\b/i, '', F, 'Core wool: inexpensive wool for the inside, covered with colored wool.'],
 ];
 
 export function explain(text, craft, lang) {
