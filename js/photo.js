@@ -233,7 +233,7 @@ export function analyze(canvas) {
   const zones = { body: palette[0], sleeves: palette[0], collar: palette[0], cuffs: palette[0], hem: palette[0] };
   if (palette.length === 1) return { pattern: null, zones, seg };
 
-  // 6. the knitted pattern for the 3D sweater: a stitch chart read from the front of the garment
+  // 6. the knitted pattern for the drawn sweater: a stitch chart read from the front of the garment
   const B = bounds((i) => alpha[i] === 255) || G;
   const mode = (arr) => { const c = {}; let b = -1; for (const v of arr) if (v >= 0) { c[v] = (c[v] || 0) + 1; if (b < 0 || c[v] > c[b]) b = v; } return b; };
   const at = (px, py) => { const i = Math.min(H - 1, Math.max(0, py)) * W + Math.min(W - 1, Math.max(0, px)); return alpha[i] === 255 ? lab[i] : -1; };

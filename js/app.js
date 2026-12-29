@@ -1,4 +1,4 @@
-// Knit Nook: tabs, storage and screens. The 3D studio loads on demand.
+// Knit Nook: tabs, storage and screens. The color studio loads on demand.
 const KEY = 'knitnook.v1';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -35,6 +35,8 @@ let tab = 'home', studio = null, ui = { stash: 'yarn', q: '', sort: 'new', mode:
 
 /* ---------- icons ---------- */
 const I = {
+  check: '<svg viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7"/></svg>',
+  mix: '<svg viewBox="0 0 24 24"><path d="M4 7h3c5 0 5 10 10 10h3M4 17h3c5 0 5-10 10-10h3M17.500 4.500 20 7l-2.500 2.500M17.500 14.500 20 17l-2.500 2.500"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
   pen: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg>',
   camera: '<svg viewBox="0 0 24 24"><path d="M4 8h4l2-3h4l2 3h4v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
@@ -540,7 +542,7 @@ const screens = {
       ${top ? `<div class="head"><h2>${rest.length ? 'Also in progress' : 'Something new?'}</h2><button class="btn sm" id="add">New project</button></div>` : ''}
       ${rest.length ? `<div class="list">${rest.map((p) => `<div class="card item"><button class="item grow" data-p="${p.id}">${thumb(p, I.folder)}<span class="txt"><b>${esc(p.name)}</b><span>${sub(p)}</span></span></button><button class="plus1" data-row="${p.id}" aria-label="Add 1 to ${esc(p.name)}">+1</button></div>`).join('')}</div>` : ''}
       ${can.length ? `<h2>You can make these now</h2><div class="list">${can.slice(0, 3).map((p) => `<button class="card item" data-t="${p.id}">${thumb(p, I.book)}<span class="txt"><b>${esc(p.name)}</b><span>Your stash covers it</span></span></button>`).join('')}</div>` : ''}
-      <button class="card promo" data-go="studio"><span class="grow"><b>Try colors in 3D</b><span>Spin a sweater, swap its colors, or pull them from a photo.</span></span>${I.sweater}</button>
+      <button class="card promo" data-go="studio"><span class="grow"><b>Try colors</b><span>See a sweater in new colors, or recolor one from your own photo.</span></span>${I.sweater}</button>
       <div class="stats"><div><b>${db.projects.filter((p) => p.status === 'Finished').length}</b><span>finished</span></div><div><b>${fmt(skeins)}</b><span>skeins</span></div><div><b>${Math.round(db.projects.reduce((s, p) => s + spent(p), 0) / 3600000)}</b><span>hours</span></div></div>
     </div>`;
     $('#gear').onclick = settings; $('#add').onclick = () => editProject();
@@ -608,7 +610,7 @@ function openDesign(d) {
     <button class="btn block" id="d-open">Open in studio</button>
     <button class="btn ghost block" id="d-pro">Start a project</button>
     <button class="btn sm danger block" id="d-del">Delete</button>`, (el, close) => {
-    $('#d-open', el).onclick = () => { db.current = structuredClone(d.design); ui.photo = null; ui.seg = null; save(); close(); go('studio'); };
+    $('#d-open', el).onclick = () => { db.current = structuredClone(d.design); ui.photo = null; ui.seg = null; ui.onPhoto = false; save(); close(); go('studio'); };
     $('#d-pro', el).onclick = () => { close(); editProject(null, { name: d.name }); };
     confirmTap($('#d-del', el), () => { db.designs = db.designs.filter((x) => x !== d); save(); close(); render(); });
   });
@@ -670,46 +672,48 @@ function bindColorRows(body) {
   $('.chip.on', body)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
+const TABS = [['colors', 'Color'], ['pattern', 'Pattern'], ['fit', 'Fit'], ['length', 'Length'], ['neck', 'Neck']];
+const CHOICES = {
+  pattern: [['solid', 'Solid'], ['stripes', 'Thin stripes'], ['wide', 'Wide stripes'], ['block', 'Color block']],
+  fit: [['slim', 'Slim'], ['regular', 'Regular'], ['oversized', 'Oversized']],
+  length: [['cropped', 'Cropped'], ['regular', 'Regular'], ['long', 'Long']],
+  neck: [['crew', 'Crew neck'], ['turtle', 'Turtleneck']],
+};
 function panel() {
   const body = $('#st-body'); if (!body) return;
-  const d = db.current, list = areas();
+  const d = db.current, list = areas(), onPhoto = !!(ui.onPhoto && ui.photo);
   if (ui.area !== 'all' && !list.some((a) => a.id === ui.area)) ui.area = list[0].id;
-  $$('.modes button').forEach((b) => b.classList.toggle('on', b.dataset.m === ui.mode));
-  const big = ui.mode === 'photo' && !!ui.photo;
-  $('.photo')?.classList.toggle('big', big);
-  $('#stage')?.classList.toggle('photo-on', big);
+  if (onPhoto || !TABS.some(([k]) => k === ui.mode)) ui.mode = 'colors';
+  $('#stage').classList.toggle('photo-on', onPhoto);
+  $('#st-tabs').innerHTML = onPhoto ? '' : TABS.map(([k, l]) => `<button role="tab" aria-selected="${k === ui.mode}" class="${k === ui.mode ? 'on' : ''}" data-m="${k}">${l}</button>`).join('');
+  $$('#st-tabs button').forEach((b) => (b.onclick = () => { ui.mode = b.dataset.m; panel(); }));
+  $('#st-view').innerHTML = I.camera + (onPhoto ? 'Show sweater' : 'Show from photo');
+  $('#st-mix').hidden = onPhoto;
   if (ui.mode === 'colors') {
-    const kind = d.pattern?.kind || 'solid';
-    body.innerHTML = colorRows(list) + `<div class="opt"><span>Pattern</span><div class="seg">${[['solid', 'Solid'], ['stripes', 'Stripes'], ['wide', 'Wide'], ['block', 'Block']].map(([k, l]) => `<button data-k="${k}" class="${k === kind ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
-    $$('[data-k]', body).forEach((b) => (b.onclick = () => setPattern(b.dataset.k)));
+    body.innerHTML = colorRows(list) + (onPhoto ? '<div class="photo-pane"><label class="btn sm ghost" for="st-file">New photo</label><button class="btn sm ghost" id="st-orig">Reset</button><button class="btn sm" id="st-dl">Save photo</button></div>' : '');
     bindColorRows(body);
-  } else if (ui.mode === 'shape') {
-    const seg = (label, key, opts) => `<div class="opt"><span>${label}</span><div class="seg">${opts.map(([k, l]) => `<button data-key="${key}" data-v="${k}" class="${d[key] === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
-    body.innerHTML = seg('Fit', 'fit', [['slim', 'Slim'], ['regular', 'Regular'], ['oversized', 'Oversized']])
-      + seg('Length', 'length', [['cropped', 'Cropped'], ['regular', 'Regular'], ['long', 'Long']])
-      + seg('Neck', 'neck', [['crew', 'Crew neck'], ['turtle', 'Turtleneck']]);
-    $$('[data-key]', body).forEach((b) => (b.onclick = () => { d[b.dataset.key] = b.dataset.v; save(); studio?.build(); panel(); }));
-  } else if (ui.photo) {
-    body.innerHTML = colorRows(list) + `<div class="photo-pane"><div class="row">
-      <label class="btn sm ghost grow" for="st-file">New photo</label><button class="btn sm ghost grow" id="st-orig">Reset</button><button class="btn sm grow" id="st-dl">Save</button></div>
-      <input type="file" id="st-file" accept="image/*" hidden></div>`;
-    bindColorRows(body);
-    $('#st-file').onchange = (e) => e.target.files[0] && usePhoto(e.target.files[0]);
-    $('#st-orig').onclick = () => applyPhoto();
-    $('#st-dl').onclick = savePhoto;
+    if (onPhoto) { $('#st-orig').onclick = () => applyPhoto(); $('#st-dl').onclick = savePhoto; }
   } else {
-    body.innerHTML = `<div class="photo-pane">
-      <p>Upload a photo with the garment in the middle. The app finds the garment and its pattern colors. Tap a color in the photo and pick a new one, and only the garment changes. The 3D sweater gets the same pattern.</p>
-      <label class="btn sm" for="st-file">Upload a photo</label>
-      <input type="file" id="st-file" accept="image/*" hidden></div>`;
-    $('#st-file').onchange = (e) => e.target.files[0] && usePhoto(e.target.files[0]);
+    const key = ui.mode, cur = key === 'pattern' ? d.pattern?.kind || 'solid' : d[key];
+    body.innerHTML = `<div class="choices" role="radiogroup">${CHOICES[key].map(([k, l]) => `<button role="radio" aria-checked="${k === cur}" class="${k === cur ? 'on' : ''}" data-v="${k}">${l}<i>${k === cur ? I.check : ''}</i></button>`).join('')}</div>`;
+    $$('[data-v]', body).forEach((b) => (b.onclick = () => {
+      if (key === 'pattern') { setPattern(b.dataset.v); return; }
+      d[key] = b.dataset.v; save(); studio?.build(); panel();
+    }));
   }
+}
+// New random colors for every area, keeping the pattern and shape.
+function mixColors() {
+  const d = db.current, pool = SWATCHES.slice().sort(() => Math.random() - 0.5);
+  if (d.pattern) d.pattern.palette = d.pattern.palette.map((_, i) => pool[i % pool.length]);
+  d.zones = { body: pool[0], sleeves: pool[0], collar: pool[d.pattern ? 0 : 1], cuffs: pool[d.pattern ? 0 : 1], hem: pool[d.pattern ? 0 : 1] };
+  save(); refresh(); panel();
 }
 
 async function usePhoto(file) {
   const { loadPhoto } = await import('./photo.js');
   try { ui.photo = await loadPhoto(file); } catch { toast('That file could not be opened as a photo'); return; }
-  ui.seg = null; showPhoto(); applyPhoto();
+  ui.seg = null; ui.onPhoto = true; showPhoto(); applyPhoto();
 }
 async function applyPhoto() {
   const { analyze } = await import('./photo.js');
@@ -725,14 +729,13 @@ const savePhoto = () => shareCanvas(ui.photo, 'recolored.jpg');
 function showPhoto() {
   const stage = $('#stage'); if (!stage) return;
   $('.photo', stage)?.remove();
-  if (!ui.photo) return;
+  if (!ui.photo || !ui.onPhoto) return;
   const box = document.createElement('div'); box.className = 'photo';
-  box.append(ui.photo); box.insertAdjacentHTML('beforeend', '<span>your photo</span>');
+  box.append(ui.photo);
   stage.append(box);
   ui.photo.onpointerdown = async (e) => {
     e.stopPropagation();
     if (!ui.seg) return;
-    if (ui.mode !== 'photo') { ui.mode = 'photo'; panel(); return; }
     const { labelAt } = await import('./photo.js');
     const r = ui.photo.getBoundingClientRect();
     const k = labelAt(ui.photo, ui.seg, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
@@ -745,13 +748,16 @@ function showPhoto() {
 
 function renderStudio() {
   view.innerHTML = `<div class="studio">
-    <div class="top"><button class="round" id="st-reset" aria-label="Start over">${I.reset}</button><h2>Color studio</h2><button class="round" id="st-save" aria-label="Save design">${I.save}</button></div>
-    <div class="stage" id="stage"><div class="loading">Winding the yarn…</div><div class="hint">Drag to spin · tap a part</div></div>
-    <div class="panel"><div class="body" id="st-body"></div>
-      <div class="modes"><button data-m="colors">Colors</button><button data-m="shape">Shape</button><button data-m="photo">From photo</button></div></div>
+    <div class="head"><h1>Try colors</h1><span class="row"><button class="round" id="st-reset" aria-label="Start over">${I.reset}</button><button class="round" id="st-save" aria-label="Save design">${I.save}</button></span></div>
+    <div class="stage" id="stage"><button class="btn sm ghost" id="st-view"></button><button class="round" id="st-mix" aria-label="Random colors">${I.mix}</button></div>
+    <input type="file" id="st-file" accept="image/*" hidden>
+    <div class="st-tabs" id="st-tabs" role="tablist"></div>
+    <div class="panel" id="st-body"></div>
   </div>`;
-  $$('.modes button').forEach((b) => (b.onclick = () => { ui.mode = b.dataset.m; panel(); }));
-  $('#st-reset').onclick = () => { db.current = DEFAULT_DESIGN(); ui.photo = null; ui.seg = null; ui.area = 'body'; save(); showPhoto(); studio.design = db.current; studio.build(); panel(); toast('Started a fresh sweater'); };
+  $('#st-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) usePhoto(f); };
+  $('#st-view').onclick = () => { if (!ui.photo) { $('#st-file').click(); return; } ui.onPhoto = !ui.onPhoto; showPhoto(); panel(); };
+  $('#st-mix').onclick = mixColors;
+  $('#st-reset').onclick = () => { db.current = DEFAULT_DESIGN(); ui.photo = null; ui.seg = null; ui.onPhoto = false; ui.area = 'body'; save(); showPhoto(); if (studio) { studio.design = db.current; studio.build(); } panel(); toast('Started a fresh sweater'); };
   $('#st-save').onclick = () => {
     if (!studio) return;
     const thumb = studio.snapshot();
@@ -763,18 +769,12 @@ function renderStudio() {
       });
     });
   };
-  panel();
+  panel(); showPhoto();
   const stage = $('#stage');
-  import('./studio.js').then(({ Studio }) => {
+  import('./sweater.js').then(({ Sweater }) => {
     if (tab !== 'studio' || !stage.isConnected) return;
-    $('.loading', stage)?.remove();
-    studio = new Studio(stage, db.current, (area) => {
-      ui.area = area; if (ui.mode === 'shape') ui.mode = 'colors';
-      panel(); $('.hint', stage).style.opacity = 0;
-    });
-    stage.addEventListener('pointerdown', () => { $('.hint', stage).style.opacity = 0; }, { once: true });
-    showPhoto(); panel();
-  }).catch(() => { $('.loading', stage).textContent = 'The 3D view could not start on this device.'; });
+    studio = new Sweater(stage, db.current, (area) => { ui.area = area; ui.mode = 'colors'; panel(); });
+  }).catch(() => toast('The sweater could not be loaded'));
 }
 
 /* ---------- routing ---------- */

@@ -1,7 +1,7 @@
 {
   "name": "Knit Nook",
   "short_name": "Knit Nook",
-  "description": "Knit, crochet, sew and felt: projects, stash, patterns and colors in 3D.",
+  "description": "Knit, crochet, sew and felt: projects, stash, patterns and colors.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
