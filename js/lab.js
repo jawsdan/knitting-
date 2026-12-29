@@ -1,4 +1,5 @@
 // Color lab helpers: color ideas, touch-up of the areas in a photo, storing a photo with its areas, and share cards.
+import { feelOf } from './feel.js';
 import { recolor, soften } from './photo.js';
 
 // Our own color sets. The first color is meant for the largest area, the next ones stand out against it.
@@ -92,8 +93,8 @@ function small(seg, max = 260) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = Math.min(H - 1, Math.floor((y + 0.5) / z)) * W + Math.min(W - 1, Math.floor((x + 0.5) / z)); labels[y * w + x] = seg.labels[i]; alpha[y * w + x] = seg.alpha[i]; }
   return (seg.small = { labels, alpha, means: seg.means, palette: seg.palette, orig: g.getImageData(0, 0, w, h) });
 }
-export function thumb(seg, colors, q = 0.8) { const s = small(seg), c = document.createElement('canvas'); c.width = s.orig.width; c.height = s.orig.height; recolor(c, s, colors); return c.toDataURL('image/jpeg', q); }
-export function full(seg, colors) { const c = document.createElement('canvas'); c.width = seg.orig.width; c.height = seg.orig.height; if (colors) recolor(c, seg, colors); else c.getContext('2d').putImageData(seg.orig, 0, 0); return c; }
+export function thumb(seg, colors, q = 0.8, feel, still) { const s = small(seg), c = document.createElement('canvas'); c.width = s.orig.width; c.height = s.orig.height; recolor(c, s, colors, feel, still, feelOf); return c.toDataURL('image/jpeg', q); }
+export function full(seg, colors, feel, still) { const c = document.createElement('canvas'); c.width = seg.orig.width; c.height = seg.orig.height; if (colors) recolor(c, seg, colors, feel, still, feelOf); else c.getContext('2d').putImageData(seg.orig, 0, 0); return c; }
 // Where the garment is, as fractions of the photo, so cards can zoom in on it.
 export function bounds(seg) {
   const W = seg.orig.width, H = seg.orig.height; let x0 = W, x1 = 0, y0 = H, y1 = 0;
