@@ -65,7 +65,7 @@ function yarns(f, idx, start = 14, apart = 14.5, max = 5) {
 }
 
 // Mean of the (2r+1)² window around every pixel.
-function boxMean(a, W, H, r) {
+export function boxMean(a, W, H, r) {
   const t = new Float32Array(W * H), o = new Float32Array(W * H);
   for (let y = 0; y < H; y++) {
     let s = 0, n = 0; const y0 = y * W;
@@ -117,6 +117,23 @@ function cost(F, i, model) { // -log likelihood, capped so that one odd pixel ca
   let best = -Infinity;
   for (const b of model) { let e = b.g; for (let k = 0; k < DIM; k++) e -= 0.5 * (F[i * DIM + k] - b.m[k]) ** 2 / b.v[k]; if (e > best) best = e; }
   return Math.min(40, -best);
+}
+
+// Folds and shadows change a color little by little, a new yarn changes it at once. Areas of the same hue that only
+// fade into each other are therefore one color. Returns the colors that are left, and relabels `lab`.
+function joinShades(f, lab, cents, W, H, br) {
+  const K = cents.length, o = br * 3 + 1, to = cents.map((_, k) => k), info = [];
+  if (K > 1) {
+    const s = Array.from({ length: K * K }, () => [0, 0, 0, 0]), size = new Array(K).fill(0);
+    for (let y = o; y < H - o; y++) for (let x = o; x < W - o; x++) { const i = y * W + x, a = lab[i]; if (a >= K) continue; size[a]++;
+      for (const d of [1, W]) { const b = lab[i + d]; if (b >= K || b === a) continue; const p = i - d * o, q = i + d * (o + 1); if (lab[p] >= K || lab[q] >= K) continue; const m = Math.min(a, b) * K + Math.max(a, b), t = s[m]; for (let c = 0; c < 3; c++) t[c] += (f[p * 3 + c] - f[q * 3 + c]) * (a < b ? 1 : -1); t[3]++; } }
+    for (let a = 0; a < K; a++) for (let b = a + 1; b < K; b++) { const t = s[a * K + b]; if (t[3] < 30) continue; const gap = Math.hypot(...cents[a].map((v, c) => v - cents[b][c])), step = Math.hypot(t[0], t[1], t[2]) / t[3], hue = Math.hypot(cents[a][1] - cents[b][1], cents[a][2] - cents[b][2]); if (step < gap * 0.25 && gap < 30 && hue < 20) info.push([a, b, gap]); else if (step > gap * 1.3 && gap < 22) info.push([a, b, gap, 1]); } // fading, or a blend of two others
+    const root = (k) => { while (to[k] !== k) k = to[k]; return k; };
+    const once = new Set(); for (const [a, b, , mix] of info.sort((p, q) => p[2] - q[2])) { let p = root(a), q = root(b); if (mix) { if (once.has(a) || once.has(b)) continue; once.add(a).add(b); } // a blend goes to one side only
+      if (p === q || Math.hypot(...cents[p].map((v, c) => v - cents[q][c])) > 30) continue; if (size[p] < size[q]) [p, q] = [q, p]; cents[p] = cents[p].map((v, c) => (v * size[p] + cents[q][c] * size[q]) / (size[p] + size[q])); size[p] += size[q]; to[q] = p; }
+    const left = to.map((_, k) => k).filter((k) => to[k] === k), pos = to.map((_, k) => left.indexOf(root(k))); for (let i = 0; i < lab.length; i++) if (lab[i] < K) lab[i] = pos[lab[i]]; return left.map((k) => cents[k]);
+  }
+  return cents;
 }
 
 // Where is the garment? Works on a small copy: learn what the middle and the rim of the photo look like, then let
@@ -188,10 +205,11 @@ function garmentMask(d, W, H) {
   return out;
 }
 
-export function analyze(canvas) {
+// `found`: coverage from js/look.js; without it the garment is found with the simpler rules above.
+export function analyze(canvas, found) {
   const W = canvas.width, H = canvas.height, N = W * H;
   const d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data;
-  const cover = garmentMask(d, W, H);
+  const cover = found || garmentMask(d, W, H);
   if (!cover) return null;
   const alpha = new Uint8Array(N), inside = [];
   for (let i = 0; i < N; i++) { alpha[i] = cover[i] > 0.9 ? 255 : Math.round(cover[i] * 255); if (alpha[i] === 255) inside.push(i); }
@@ -207,6 +225,13 @@ export function analyze(canvas) {
   let cents = yarns(f, sample);
   const lab = new Uint8Array(N).fill(255), near = (i) => { let b = 0, bd = Infinity; for (let k = 0; k < cents.length; k++) { const q = fdist(f, i, cents[k]); if (q < bd) { bd = q; b = k; } } return b; };
   for (let i = 0; i < N; i++) if (alpha[i]) lab[i] = near(i);
+  { // along the outline, colors blend with the background: there, continue the color from further in
+    const inner = boxMean(Float32Array.from(alpha, (v) => (v > 127 ? 1 : 0)), W, H, br * 2 + 1); let edge = []; const src = lab.slice();
+    for (let i = 0; i < N; i++) if (alpha[i] && inner[i] < 0.97) { lab[i] = 254; edge.push(i); }
+    for (let it = 0; edge.length && it < 60; it++) { const left = [], put = []; for (const i of edge) { const x = i % W; let l = 254; for (const j of [x && i - 1, x < W - 1 && i + 1, i - W, i + W]) if (j !== false && j >= 0 && j < N && lab[j] < 254) { l = lab[j]; break; } if (l < 254) put.push(i, l); else left.push(i); } if (!put.length) break; for (let k = 0; k < put.length; k += 2) lab[put[k]] = put[k + 1]; edge = left; }
+    for (const i of edge) lab[i] = src[i];
+  }
+  cents = joinShades(f, lab, cents, W, H, br);
   for (let it = 0; it < 2; it++) { // neighbours vote, which removes specks
     const src = lab.slice(), v = new Uint8Array(cents.length);
     for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
@@ -216,12 +241,13 @@ export function analyze(canvas) {
     }
   }
   { // specks along the outline are background showing through, not a yarn of their own
-    const n = cents.map(() => 0); for (const i of inside) n[lab[i]]++; const main = n.indexOf(Math.max(...n)), rim = boxMean(Float32Array.from(alpha, (v) => (v ? 1 : 0)), W, H, Math.max(4, Math.round(Math.max(W, H) / 45))), seen = new Uint8Array(N);
+    const n = cents.map(() => 0); for (const i of inside) n[lab[i]]++; const main = n.indexOf(Math.max(...n)), rim = boxMean(Float32Array.from(alpha, (v) => (v ? 1 : 0)), W, H, Math.max(4, Math.round(Math.max(W, H) / 45))), seen = new Uint8Array(N), dots = cents.map(() => []);
     for (let s = 0; s < N; s++) if (!seen[s] && lab[s] !== 255 && lab[s] !== main) {
       const st = [s], piece = [], l = lab[s]; let deepest = 0; seen[s] = 1;
       while (st.length) { const i = st.pop(), x = i % W; piece.push(i); if (rim[i] > deepest) deepest = rim[i]; for (const j of [x && i - 1, x < W - 1 && i + 1, i - W, i + W]) if (j !== false && j >= 0 && j < N && !seen[j] && lab[j] === l) { seen[j] = 1; st.push(j); } }
-      if (deepest < 0.97 && piece.length < inside.length * 0.0015) for (const i of piece) lab[i] = main;
+      if (deepest < 0.97 && piece.length < inside.length * 0.0015) for (const i of piece) lab[i] = main; else if (piece.length < inside.length * 0.0008) dots[l].push(piece);
     }
+    for (const d of dots) if (d.length < 40) for (const piece of d) for (const i of piece) lab[i] = main; // a few stray dots are noise, hundreds are a pattern
   }
   { // a face above or trousers below: a large area of its own color entirely outside the garment's main color
     const ys = cents.map(() => []); for (let j = 0; j < inside.length; j += 5) ys[lab[inside[j]]].push((inside[j] / W) | 0);

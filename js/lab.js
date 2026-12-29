@@ -16,9 +16,9 @@ const light = (h) => { const n = parseInt(h.slice(1), 16); return 0.3 * (n >> 16
 // `n` colors per idea. Ideas made only from yarn in the stash come first.
 export function ideas(n, page, yarn = []) {
   const out = [], own = [...new Map(yarn.filter((y) => /^#[\da-f]{6}$/i.test(y.color)).map((y) => [y.color.toLowerCase(), y])).values()];
-  if (own.length >= n) for (let i = 0; i < own.length && i < 3; i++) {
+  if (own.length >= Math.min(n, 2)) for (let i = 0; i < own.length && i < 3; i++) {
     const first = own[(i + page * 3) % own.length], rest = own.filter((y) => y !== first).sort((a, b) => Math.abs(light(b.color) - light(first.color)) - Math.abs(light(a.color) - light(first.color)));
-    out.push({ name: 'My yarn', own: true, colors: [first, ...rest].slice(0, n).map((y) => y.color.toLowerCase()) });
+    out.push({ name: 'My yarn', own: true, colors: Array.from({ length: n }, (_, k) => [first, ...rest][k % own.length].color.toLowerCase()) });
   }
   for (let i = 0; out.length < 9; i++) {
     const s = SETS[(page * 8 + i) % SETS.length], flip = Math.floor((page * 8 + i) / SETS.length) % 2, c = s.slice(1); if (flip) [c[0], c[1]] = [c[1], c[0]];
@@ -62,6 +62,14 @@ export function touched(seg, k) {
   seg.tone = seg.share = seg.small = null; if (k === undefined || k >= seg.means.length) return;
   const s = [0, 0, 0], d = seg.orig.data; let n = 0; for (let i = 0; i < seg.labels.length; i++) if (seg.labels[i] === k && seg.alpha[i] === 255) { for (let a = 0; a < 3; a++) s[a] += d[i * 4 + a]; n++; }
   if (n) { seg.means[k] = s.map((v) => v / n); seg.palette[k] = '#' + seg.means[k].map((v) => Math.round(v).toString(16).padStart(2, '0')).join(''); }
+}
+
+// Joins the two areas that look most alike. Returns [kept, gone].
+export function fewer(seg) {
+  const n = seg.means.length, sh = shares(seg), v = seg.means.map(([r, g, b]) => { const l = 0.3 * r + 0.59 * g + 0.11 * b; return [l * 0.7, (r - l) * 1.6, (b - l) * 1.6]; }); let best = Infinity, p = [0, 1];
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) { const d = Math.hypot(...v[a].map((x, k) => x - v[b][k])); if (d < best) { best = d; p = sh[a] >= sh[b] ? [a, b] : [b, a]; } }
+  const [keep, gone] = p; for (let i = 0; i < seg.labels.length; i++) { const l = seg.labels[i]; if (l === 255) continue; seg.labels[i] = l === gone ? (keep > gone ? keep - 1 : keep) : l > gone && l < n ? l - 1 : l; }
+  seg.means.splice(gone, 1); seg.palette.splice(gone, 1); touched(seg, keep > gone ? keep - 1 : keep); return p;
 }
 
 // ---------- small versions and cards ----------
