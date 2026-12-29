@@ -61,7 +61,7 @@ export function splitSteps(text) {
     const head = !MARK.test(l) && l.length <= 45 && w.length > 2 && ((w === w.toUpperCase() && !/[.,;]$/.test(l)) || (/:$/.test(l) && l.length <= 32) || (ended && l.length <= 30 && !/:\s/.test(l) && /^[A-ZÆØÅ]/.test(l) && !/[.,;:)\d]$/.test(l)));
     const prev = steps[steps.length - 1];
     if (head) steps.push({ t: l.replace(/:$/, ''), head: true });
-    else if (!prev || prev.head || ended || MARK.test(l)) steps.push({ t: l });
+    else if (!prev || prev.head || ended || MARK.test(l) || (/\)$/.test(prev.t) && /^[A-ZÆØÅ]/.test(l))) steps.push({ t: l });
     else prev.t = /[a-zæøå]-$/.test(prev.t) && /^[a-zæøå]/.test(l) ? prev.t.slice(0, -1) + l : prev.t + ' ' + l;
     ended = head || /[.!:]$/.test(l) || l.length < typical * 0.6;
   }
@@ -175,3 +175,41 @@ export function explain(text, craft, lang) {
   }
   return out;
 }
+
+// ---------- keeping your place ----------
+const ROW = '(?:rows?|rnds?|rounds?|omg|omgang(?:en|er|ene)?|pinner?|pinnene|p|rader|raden?e?|rad|r)';
+const EVERY = { other: 2, second: 2, annenhver: 2, 'hver annen': 2, third: 3, fourth: 4, fifth: 5, sixth: 6 };
+
+// Which numbered rows a step describes: "Rows 1-8:", "Rnd 2 and 4:", "Omg 3:". Empty when it has no numbers.
+export function rowNumbers(text) {
+  const before = text.match(new RegExp(`^\\W*(\\d{1,3})\\.\\s*${ROW}\\b`, 'i')); if (before) return [+before[1]];
+  if (/^\W*[pr]\s*\d+(?:\s*[-–]\s*\d+)?(?!\s*[-–\d:.])/i.test(text)) return []; // "P2, k2" is purl 2, not row 2
+  const m = text.match(new RegExp(`^\\W*(?:next\\s+)?${ROW}\\.?\\s*((?:\\d{1,3})(?:\\s*(?:-|–|to|til|,|&|and|og)\\s*\\d{1,3})*)`, 'i')); if (!m) return [];
+  const out = [];
+  for (const part of m[1].split(/,|&|\band\b|\bog\b/i)) { const [a, b] = part.split(/-|–|to|til/i).map((x) => parseInt(x, 10)); if (!a) continue; const last = b >= a && b - a < 200 ? b : a; for (let i = a; i <= last; i++) out.push(i); }
+  return out;
+}
+// { rows, from, len }: rows to work in this step (0 = unknown). from and len tell which rows are being repeated.
+export function rowsIn(text) {
+  const t = text.toLowerCase().replace(/\s+/g, ' '), times = '(\\d{1,3})\\s*(?:more\\s*|additional\\s*|flere\\s*)?(?:times|x\\b|ganger|til\\b)';
+  let m = t.match(new RegExp(`(?:repeat|rep|gjenta)\\s+${ROW}\\.?\\s*(\\d{1,3})\\s*(?:-|–|to|til|and|og)\\s*(\\d{1,3})[^.]{0,40}?\\b${times}`));
+  if (m && +m[2] >= +m[1]) return { rows: (m[2] - m[1] + 1) * m[3], from: +m[1], len: m[2] - m[1] + 1 };
+  m = t.match(new RegExp(`(?:repeat|rep|gjenta)\\s+(?:the |these |de |disse )?(?:last |siste )?(\\d{1,2})\\s*(?:last |siste )?${ROW}\\b[^.]{0,30}?\\b${times}`));
+  if (m) return { rows: m[1] * m[2], from: 0, len: +m[1] };
+  m = t.match(new RegExp(`(?:every|each|hver|annenhver)\\s*(?:(other|second|third|fourth|fifth|sixth|annen|\\d{1,2})(?:st|nd|rd|th|\\.)?\\s*)?${ROW}\\b[^.]{0,30}?\\b${times}`));
+  if (m) { const gap = m[0].startsWith('annenhver') || m[1] === 'annen' ? 2 : EVERY[m[1]] || Number(m[1]) || 1; return { rows: gap * m[2], from: 0, len: gap }; }
+  const own = rowNumbers(text); if (own.length) return { rows: own.length, from: own[0], len: 0 };
+  m = t.match(new RegExp(`\\b(?:knit|work|purl|strikk|hekle?|k|p|crochet|sc)\\b[^.\\d]{0,30}(\\d{1,3})\\s*${ROW}\\b`));
+  return { rows: m && m[1] < 400 ? +m[1] : 0, from: 0, len: 0 };
+}
+// The instruction for one row of a repeat, found in the steps above it.
+export function rowText(steps, at, n) {
+  for (let i = at - 1; i >= 0; i--) if (!steps[i].head && !/^\W*(?:repeat|rep|gjenta)\b/i.test(steps[i].t) && rowNumbers(steps[i].t).includes(n)) return steps[i].t;
+  return '';
+}
+// Where the making starts, so the guide skips the list of materials.
+export function firstStep(steps) {
+  const go = /\b(?:cast on|co \d|legg opp|using [^.]* cast|ch \d|chain \d|magic (?:ring|circle)|\d+ lm|cut (?:out|the|\d)|klipp|sew|sy )\b/i;
+  let i = steps.findIndex((s) => !s.head && (go.test(s.t) || rowNumbers(s.t).length)); if (i < 0) i = steps.findIndex((s) => !s.head); return Math.max(0, i);
+}
+export const sectionOf = (steps, i) => { for (let k = i; k >= 0; k--) if (steps[k]?.head) return steps[k].t; return ''; };

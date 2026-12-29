@@ -347,3 +347,22 @@ button.txt { text-align: left; }
 .themes button[aria-pressed="true"] { outline: 3px solid var(--moss-deep); outline-offset: 2px; }
 .themes span { display: flex; height: 26px; border-radius: 9px; overflow: hidden; }
 .themes i { flex: 1; }
+
+/* ---------- your place in the pattern ---------- */
+.here-card { display: grid; gap: 8px; text-align: left; width: 100%; border: 2.5px solid var(--moss); }
+.here-card[hidden] { display: none; }
+.here-t { line-height: 1.45; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.here-card .bar, .g-rows .bar { display: block; width: 100%; }
+.g-where { margin: 0 16px; font-size: 14.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.g-where select { float: right; margin-left: 8px; max-width: 42%; padding: 6px 8px; border-radius: 10px; border: 1.5px solid var(--sand); background: var(--field); font-weight: 700; font-size: 13.5px; }
+.g-rows { margin-top: 12px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; font-size: 14.5px; }
+.g-rows p { width: 100%; padding: 10px 12px; border-radius: 12px; background: var(--leaf); }
+.pg { position: relative; }
+.pg .here { position: absolute; border-radius: 4px; background: #ffcf3f; opacity: .6; mix-blend-mode: multiply; box-shadow: 0 0 0 2px #ffcf3f; pointer-events: none; }
+.pill { max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+.item .txt { min-width: 0; overflow-wrap: anywhere; }
+/* long names wrap instead of pushing the page wide */
+#view h1, #view .muted, #view .sub, .cnt-h b, .facts dd, .notes { overflow-wrap: anywhere; min-width: 0; }
+.head > div:first-child { min-width: 0; } .cnt-h span { flex: none; margin-left: 10px; } .round { flex: none; }
+#view .page span:not(.pill):not(.dot) { overflow-wrap: anywhere; } #view .hero > div:not(.h-top) b, #view .counter b { overflow-wrap: normal; flex: none; } .hero .h-top, .hero > * { min-width: 0; }
+.h-count div { flex-wrap: wrap; gap: 2px 10px; } #view .h-count span { max-height: 2.8em; overflow: hidden; } .cnt-h b { text-align: left; }

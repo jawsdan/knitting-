@@ -305,15 +305,23 @@ function toggleTimer(p) {
   if (p.started) stopTimer(p); else { db.projects.forEach(stopTimer); p.started = Date.now(); wake(p); }
   save();
 }
+// The row counter and the place in the pattern move together. plan = rows per step (-1 = heading, 0 = unknown).
+function moveGuide(g, d) {
+  const next = (i, by) => { do i += by; while (g.plan[i] === -1); return i; };
+  if (d > 0) { g.row = (g.row || 0) + d; if (g.plan[g.step] > 0 && g.row >= g.plan[g.step]) { const n = next(g.step, 1); if (g.plan[n] !== undefined) { g.step = n; g.row = 0; } else g.row = g.plan[g.step]; } }
+  else if (g.row > 0) g.row--;
+  else { const n = next(g.step, -1); if (g.plan[n] > 0) { g.step = n; g.row = g.plan[n] - 1; } }
+}
 function count(p, c, d) {
   const to = Math.max(0, c.n + d); if (to === c.n) return;
-  p.log = [...(p.log || []).slice(-49), { c: c.id, n: c.n }]; c.n = to; if (d > 0) wake(p); save(); navigator.vibrate?.(8);
+  const g = c === p.counters[0] && p.guide?.plan ? p.guide : null;
+  p.log = [...(p.log || []).slice(-49), { c: c.id, n: c.n, ...(g && { g: [g.step, g.row || 0] }) }]; c.n = to; if (g) moveGuide(g, d); if (d > 0) wake(p); save(); navigator.vibrate?.(8);
   if (c.goal && to === c.goal && d > 0) toast(`${c.name}: you reached your goal of ${c.goal}!`);
 }
 function undo(p) {
   const l = p.log.pop(), c = l && p.counters.find((x) => x.id === l.c);
   if (!c) { toast('Nothing to undo'); return; }
-  c.n = l.n; save(); render(); toast(`${c.name} is back to ${c.n}`);
+  c.n = l.n; if (l.g && p.guide) [p.guide.step, p.guide.row] = l.g; save(); render(); toast(`${c.name} is back to ${c.n}`);
 }
 
 function editProject(p, preset = {}) {
@@ -423,7 +431,7 @@ function projectPage(p) {
     <div class="top"><button class="round" id="back" aria-label="Back">${I.back}</button>${statusPill(p.status)}<button class="round" id="edit" aria-label="Edit">${I.pen}</button></div>
     <div><h1>${esc(p.name)}</h1><p class="sub">${esc([p.craft, p.needles, p.recipient && `for ${p.recipient}`, p.due && !done && `due ${new Date(p.due + 'T00:00').toLocaleDateString('en-GB')}`].filter(Boolean).join(' · '))}</p></div>
     ${done ? `<button class="btn block" id="sum">View summary</button>` : `<div class="card timer"><div><b id="clock">${clock(spent(p))}</b><span>time spent</span></div><button class="btn sm ${p.started ? 'ghost' : ''}" id="time">${p.started ? 'Pause' : 'Start timer'}</button></div>`}
-    ${pt ? `<div class="card item"><span class="dot">${I.book}</span><button class="txt" id="pt"><b>${esc(pt.name)}</b><span>${p.guide ? `Step ${p.guide.step + 1}${p.guide.of ? ` of ${p.guide.of}` : ''}` : 'Pattern'}</span></button><button class="btn sm" id="guide">Follow</button></div>` : ''}
+    ${pt ? `<div class="card item"><span class="dot">${I.book}</span><button class="txt" id="pt"><b>${esc(pt.name)}</b><span>${p.guide ? 'You are here' : 'Pattern'}</span></button><button class="btn sm" id="guide">Follow</button></div><button class="card here-card" id="here" hidden></button>` : ''}
     <div class="head"><h2>Counters</h2><span class="row">${done ? '' : `<button class="btn sm ghost" id="undo">Undo</button><button class="btn sm" id="newc">New</button>`}</span></div>
     ${p.counters.map((c) => `<div class="card cnt"><button class="cnt-h" data-ce="${c.id}"><b>${esc(c.name)}</b><span>${c.goal ? `goal ${c.goal}` : 'edit'}</span></button>
       <div class="counter"><button class="minus" data-c="${c.id}" data-d="-1" aria-label="${esc(c.name)} minus 1" ${done ? 'disabled' : ''}>−</button><b>${c.n}</b><button data-c="${c.id}" data-d="1" aria-label="${esc(c.name)} plus 1" ${done ? 'disabled' : ''}>+</button></div>
@@ -440,7 +448,8 @@ function projectPage(p) {
   on('back', () => go(tab)); on('edit', () => editProject(p));
   on('time', () => { toggleTimer(p); render(); }); on('undo', () => undo(p)); on('newc', () => editCounter(p));
   on('use', () => addUse(p)); on('care', () => editCare(p)); on('done', () => finish(p)); on('sum', () => summary(p)); on('reopen', () => reopen(p));
-  on('pt', () => go('patterns', pt.id)); on('guide', () => openGuide(pt, p));
+  on('pt', () => go('patterns', pt.id)); on('guide', () => openGuide(pt, p)); on('here', () => openGuide(pt, p));
+  if (pt && p.guide && !done) hereCard(pt, p);
   $$('[data-c]').forEach((b) => (b.onclick = () => { count(p, p.counters.find((c) => c.id === b.dataset.c), Number(b.dataset.d)); render(); }));
   if (!done) $$('[data-ce]').forEach((b) => (b.onclick = () => editCounter(p, p.counters.find((c) => c.id === b.dataset.ce))));
   $$('[data-ru]').forEach((b) => (b.onclick = () => { p.uses.splice(Number(b.dataset.ru), 1); save(); render(); }));
@@ -454,7 +463,7 @@ function projectPage(p) {
 setInterval(() => { const el = $('#clock'), p = db.projects.find((x) => x.id === ui.open); if (el && p?.started) el.textContent = clock(spent(p)); }, 1000);
 
 /* ---------- patterns ---------- */
-async function openPdf(p, buf) {
+async function openPdf(p, buf, at) { // at: the open guide, to show and move your place on the page
   try { buf = buf || await fileGet(p.id); } catch { buf = null; }
   if (!buf) { toast('The PDF is not on this device'); return; }
   const el = document.createElement('div'); el.className = 'viewer';
@@ -469,8 +478,9 @@ async function openPdf(p, buf) {
   try {
     const { view: show } = await import('./pdf.js');
     box.innerHTML = '';
-    handle = await show(buf, box);
-    if (!el.isConnected) handle.close();
+    handle = await show(buf, box, at && ((i) => { if (at.steps[i].head) return; at.g.step = i; at.g.row = 0; at.moved(); handle.mark(i); toast('Marked. You are here now'); }));
+    if (!el.isConnected) { handle.close(); return; }
+    if (at) { zoom = 1.5; box.style.setProperty('--z', zoom); await handle.place(at.steps.map((s) => s.t)); toast(await handle.mark(at.g.step, true) ? 'You are here. Tap a line to move the marker' : 'Your place was not found in the PDF. Tap a line to mark it'); }
   } catch { box.innerHTML = '<p class="sub">This PDF could not be opened.</p>'; }
 }
 
@@ -482,10 +492,31 @@ async function patternText(pt) {
   if (s.trim().length > 80) { await filePut(textKey(pt.id), s).catch(() => {}); return s; }
   return '';
 }
+// The pattern cut into steps. Kept in memory, so the project page can show your place at once.
+const read = new Map();
+async function patternSteps(pt) {
+  const G = await import('./guide.js'), text = await patternText(pt).catch(() => ''), old = read.get(pt.id); if (!text) return null;
+  if (old?.text === text && old.own === pt.sizes) return old;
+  let sizes = G.parseSizes(pt.sizes); if (!sizes.length) sizes = G.findSizes(text);
+  const r = { G, text, own: pt.sizes, sizes, steps: G.splitSteps(text), lang: G.language(text) }; read.set(pt.id, r); return r;
+}
+const forSize = (r, t, size) => r.G.pickSize(t, r.sizes.length, size).map((x) => x.t).join('');
+// Your place in words: section, step, row and what this row says.
+function placeOf(r, g) {
+  const own = r.steps.filter((s) => !s.head), s = r.steps[g.step]; if (!s) return null;
+  const t = forSize(r, s.t, g.size), info = r.G.rowsIn(t), row = Math.min(g.row || 0, info.rows ? info.rows - 1 : Infinity);
+  const nth = info.len ? (row % info.len) + 1 : 0, from = info.from && info.len ? info.from + nth - 1 : 0, say = from ? r.G.rowText(r.steps, g.step, from) : '';
+  return { t, info, row, section: r.G.sectionOf(r.steps, g.step), no: own.indexOf(s) + 1, of: own.length,
+    rows: info.rows > 1 ? `Row ${row + 1} of ${info.rows} in this step` : '', turn: info.len ? `${info.len > 1 ? `Repeat ${Math.floor(row / info.len) + 1} of ${Math.round(info.rows / info.len)}` : ''}` : '', now: say && `${forSize(r, say, g.size)}` };
+}
+async function hereCard(pt, p) {
+  const r = await patternSteps(pt), el = $('#here'), w = r && el && placeOf(r, p.guide); if (!w || ui.open !== p.id) return;
+  el.innerHTML = `<b>${esc([w.section, `Step ${w.no} of ${w.of}`].filter(Boolean).join(' · '))}</b><span class="here-t">${esc(w.t)}</span>${w.rows ? `<span class="muted">${esc([w.rows, w.turn].filter(Boolean).join(' · '))}</span><span class="bar"><i style="width:${(w.row / w.info.rows) * 100}%"></i></span>` : ''}${w.now ? `<span class="here-t"><b>Now:</b> ${esc(w.now)}</span>` : ''}`; el.hidden = false;
+}
+
 // The guide: one step at a time, with the numbers for your size and abbreviations explained.
 async function openGuide(pt, project) {
-  const G = await import('./guide.js'), holder = project || pt;
-  let text = ''; try { text = await patternText(pt); } catch { /* handled below */ }
+  const holder = project || pt; let r = await patternSteps(pt), G = r?.G, text = r?.text || '';
   const el = document.createElement('div'); el.className = 'viewer guide'; document.body.append(el); guard();
   const close = () => { el.remove(); render(); };
   const head = `<header><button class="round" data-x aria-label="Close">${I.close}</button><b>${esc(pt.name)}</b>${pt.pdf ? '<button class="btn sm" data-pdf>PDF</button>' : ''}</header>`;
@@ -494,39 +525,41 @@ async function openGuide(pt, project) {
   };
   if (!text) paste();
   let steps, lang, sizes, g;
-  const start = () => {
-    steps = G.splitSteps(text); lang = G.language(text);
-    sizes = G.parseSizes(pt.sizes); if (!sizes.length) sizes = G.findSizes(text);
-    g = holder.guide ||= { step: 0, size: 0 };
-    g.step = Math.min(g.step, Math.max(0, steps.length - 1)); g.of = steps.length; if (g.size >= sizes.length) g.size = 0;
+  const replan = () => { g.plan = steps.map((s) => (s.head ? -1 : G.rowsIn(forSize(r, s.t, g.size)).rows)); };
+  const start = async () => {
+    r = await patternSteps(pt); if (!r) { paste(); return; } ({ G, steps, lang, sizes } = r);
+    g = holder.guide ||= { step: G.firstStep(steps), row: 0, size: 0 };
+    g.step = Math.min(g.step, Math.max(0, steps.length - 1)); g.of = steps.length; if (g.size >= sizes.length) g.size = 0; replan();
     if (steps[g.step]?.head && g.step < steps.length - 1) g.step++;
     save(); paint(true);
   };
   const paint = (jump) => {
-    const c = project?.counters[0], part = (t) => G.pickSize(t, sizes.length, g.size).map((x) => (x.hit ? `<mark>${esc(x.t)}</mark>` : esc(x.t))).join('');
+    const c = project?.counters[0], w = placeOf(r, g), heads = steps.map((s, i) => [s, i]).filter(([s]) => s.head), part = (t) => G.pickSize(t, sizes.length, g.size).map((x) => (x.hit ? `<mark>${esc(x.t)}</mark>` : esc(x.t))).join('');
     const top = $('.pages', el)?.scrollTop || 0;
-    el.innerHTML = `${head}<div class="g-bar"><div class="bar"><i style="width:${((g.step + 1) / steps.length) * 100}%"></i></div>
+    el.innerHTML = `${head}<div class="g-bar"><p class="g-where"><b>${esc(w.section || 'Pattern')}</b> · step ${w.no} of ${w.of}${heads.length > 1 ? `<select data-jump aria-label="Go to a section"><option value="">Go to…</option>${heads.map(([s, i]) => `<option value="${i}">${esc(s.t)}</option>`).join('')}</select>` : ''}</p><div class="bar"><i style="width:${(w.no / w.of) * 100}%"></i></div>
       ${sizes.length ? `<div class="scroller">${sizes.map((s, i) => `<button class="chip ${i === g.size ? 'on' : ''}" data-size="${i}">${esc(s)}</button>`).join('')}</div>` : '<button class="link" data-sizes>No sizes found. Add them yourself</button>'}</div>
       <div class="pages pad">${steps.map((s, i) => {
         if (s.head) return `<h3 class="g-head">${esc(s.t)}</h3>`;
         const cur = i === g.step, body = part(s.t), ex = cur ? G.explain(s.t, pt.craft || 'Knitting', lang) : [];
-        return `<div class="step ${cur ? 'cur' : i < g.step ? 'past' : ''}" data-i="${i}" role="button" tabindex="0"><p>${body}</p>${cur && body.includes('<mark>') ? `<small>In the pattern: ${esc(s.t)}</small>` : ''}${ex.length ? `<dl>${ex.map((x) => `<dt>${esc(x.term)}</dt><dd>${esc(x.say)}</dd>`).join('')}</dl>` : ''}</div>`;
+        return `<div class="step ${cur ? 'cur' : i < g.step ? 'past' : ''}" data-i="${i}" role="button" tabindex="0"><p>${body}</p>${cur && w.rows ? `<div class="g-rows"><b>${esc(w.rows)}</b>${w.turn ? `<span>${esc(w.turn)}</span>` : ''}<span class="bar"><i style="width:${(w.row / w.info.rows) * 100}%"></i></span>${w.now ? `<p>Now: ${esc(w.now)}</p>` : ''}</div>` : ''}${cur && body.includes('<mark>') ? `<small>In the pattern: ${esc(s.t)}</small>` : ''}${ex.length ? `<dl>${ex.map((x) => `<dt>${esc(x.term)}</dt><dd>${esc(x.say)}</dd>`).join('')}</dl>` : ''}</div>`;
       }).join('')}<button class="link" data-edit>Edit the text</button><p class="muted">The guide is read automatically and can be wrong. Check the original when in doubt.</p></div>
-      <footer><button class="btn sm ghost" data-go-step="-1">Back</button>${c ? `<button class="btn sm ghost grow" data-row>${esc(c.name)} ${c.n} +1</button>` : '<span class="grow"></span>'}<button class="btn sm" data-go-step="1">Next</button></footer>`;
+      <footer><button class="btn sm ghost" data-go-step="-1">Back</button>${c && project.log?.length ? `<button class="btn sm ghost" data-undo aria-label="Undo the last row">Undo</button>` : ''}<button class="btn sm grow" data-row>${c ? `${esc(c.name)} ${c.n}` : `Row ${w.row}`} <b>+1</b></button><button class="btn sm ghost" data-go-step="1">Next</button></footer>`;
     if (jump) $('.step.cur', el)?.scrollIntoView({ block: 'center' }); else $('.pages', el).scrollTop = top;
   };
+  el.addEventListener('change', (e) => { if ('jump' in e.target.dataset && e.target.value) { let i = Number(e.target.value); while (steps[i]?.head) i++; if (steps[i]) { g.step = i; g.row = 0; save(); paint(true); } } });
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset.i) e.target.click(); });
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('button, .step'); if (!b) return; const d = b.dataset;
     if ('x' in d) close();
-    else if ('pdf' in d) openPdf(pt);
+    else if ('pdf' in d) openPdf(pt, null, g && { steps, g, moved: () => { save(); paint(true); } });
     else if ('save' in d) { text = $('#g-text', el).value.trim(); if (text.length < 10) { toast('That text is too short'); return; } await filePut(textKey(pt.id), text).catch(() => toast('The text could not be saved')); start(); }
     else if ('edit' in d) paste();
     else if ('sizes' in d) formSheet({ title: 'Sizes', fields: [{ key: 'sizes', label: 'In the same order as in the pattern', ph: 'S, M, L, XL' }], onSave: (o) => { pt.sizes = o.sizes; start(); } });
-    else if (d.size) { g.size = Number(d.size); save(); paint(); }
-    else if ('row' in d) { count(project, project.counters[0], 1); paint(); }
-    else if (d.goStep) { let i = g.step + Number(d.goStep); while (steps[i]?.head) i += Number(d.goStep); if (steps[i]) { g.step = i; save(); paint(true); } else if (d.goStep > 0) toast('That was the last step!'); }
-    else if (d.i) { g.step = Number(d.i); save(); paint(); }
+    else if (d.size) { g.size = Number(d.size); replan(); save(); paint(); }
+    else if ('row' in d) { const was = g.step; if (project) count(project, project.counters[0], 1); else { moveGuide(g, 1); save(); } paint(g.step !== was); if (g.step !== was) toast('Step done. Here is the next one'); }
+    else if ('undo' in d) { const l = project.log.pop(), k = l && project.counters.find((x) => x.id === l.c); if (k) { k.n = l.n; if (l.g) [g.step, g.row] = l.g; save(); paint(true); } }
+    else if (d.goStep) { let i = g.step + Number(d.goStep); while (steps[i]?.head) i += Number(d.goStep); if (steps[i]) { g.step = i; g.row = 0; save(); paint(true); } else if (d.goStep > 0) toast('That was the last step!'); }
+    else if (d.i) { if (g.step !== Number(d.i)) { g.step = Number(d.i); g.row = 0; } save(); paint(); }
   });
   if (text) start();
 }
@@ -962,4 +995,8 @@ window.addEventListener('popstate', (e) => {
 history.replaceState(history.state || { root: 1 }, '', location.href);
 fromHash();
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  // A new version takes over quietly when nothing is open; otherwise the next time the app is opened.
+  let had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !$('.scrim, .viewer') && !ui.photo) location.reload(); had = true; });
+  navigator.serviceWorker.register('sw.js').then((r) => document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {});
+}
