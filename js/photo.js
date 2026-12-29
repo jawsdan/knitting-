@@ -321,3 +321,10 @@ export function labelAt(canvas, seg, fx, fy) {
   const i = y * canvas.width + x;
   return seg.alpha[i] === 255 ? seg.labels[i] : 255;
 }
+
+// Color features of a lightly blurred photo, for the touch-up brush.
+export function soften(im) {
+  const W = im.width, H = im.height, N = W * H, r = Math.max(2, Math.round(Math.max(W, H) / 260)), o = new Uint8ClampedArray(N * 4);
+  for (let c = 0; c < 3; c++) { const a = new Float32Array(N); for (let i = 0; i < N; i++) a[i] = im.data[i * 4 + c]; const m = boxMean(a, W, H, r); for (let i = 0; i < N; i++) o[i * 4 + c] = m[i]; }
+  return features(o, N);
+}

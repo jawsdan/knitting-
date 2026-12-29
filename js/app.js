@@ -37,13 +37,18 @@ for (const m of db.mats) { m.kind = RENAMED[m.kind] || m.kind; m.unit = RENAMED[
 if (!db.current.pattern && Object.values(db.current.zones).every((c) => c === '#7f9fe0')) db.current = DEFAULT_DESIGN();
 
 const view = $('#view');
-let tab = 'home', studio = null, ui = { stash: 'yarn', q: '', sort: 'new', mode: 'colors', area: 'body', photo: null, open: null, filter: 'all' };
+let tab = 'home', studio = null, ui = { undo: [], page: 0, brush: 2, smart: true, erase: false, compare: false, stash: 'yarn', q: '', sort: 'new', mode: 'colors', area: 'body', photo: null, open: null, filter: 'all' };
 
 /* ---------- icons ---------- */
 const I = {
   code: '<svg viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8v8M11 8v8M13.500 8v8M16 8v8"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7"/></svg>',
   mix: '<svg viewBox="0 0 24 24"><path d="M4 7h3c5 0 5 10 10 10h3M4 17h3c5 0 5-10 10-10h3M17.500 4.500 20 7l-2.500 2.500M17.500 14.500 20 17l-2.500 2.500"/></svg>',
+  undo: '<svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a5 5 0 0 1 0 10h-2"/></svg>',
+  up: '<svg viewBox="0 0 24 24"><path d="M12 20V5m-7 7 7-7 7 7"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><path d="M12 4v15m-7-7 7 7 7-7"/></svg>',
+  ruler: '<svg viewBox="0 0 24 24"><path d="M3 8h18v8H3zM7 8v3M11 8v4M15 8v3M19 8v0"/></svg>',
+  split: '<svg viewBox="0 0 24 24"><path d="M12 3v18M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
   pen: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg>',
   camera: '<svg viewBox="0 0 24 24"><path d="M4 8h4l2-3h4l2 3h4v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
@@ -425,6 +430,7 @@ function careCard(p) {
   return `<div class="card care">${Object.keys(CARE).filter((k) => care[k]).map((k) => `<div>${CARE_ICON[k]}<span>${esc(careText(k, care[k]))}</span></div>`).join('')}<p class="muted">${esc(notes)}</p></div>`;
 }
 
+const chartOf = (p) => (p.chartImg?.rows ? p.chartImg : p.chart?.rows ? p.chart : null);
 function projectPage(p) {
   const pt = db.patterns.find((x) => x.id === p.patternId), done = p.status === 'Finished';
   view.innerHTML = `<div class="page">
@@ -432,6 +438,7 @@ function projectPage(p) {
     <div><h1>${esc(p.name)}</h1><p class="sub">${esc([p.craft, p.needles, p.recipient && `for ${p.recipient}`, p.due && !done && `due ${new Date(p.due + 'T00:00').toLocaleDateString('en-GB')}`].filter(Boolean).join(' · '))}</p></div>
     ${done ? `<button class="btn block" id="sum">View summary</button>` : `<div class="card timer"><div><b id="clock">${clock(spent(p))}</b><span>time spent</span></div><button class="btn sm ${p.started ? 'ghost' : ''}" id="time">${p.started ? 'Pause' : 'Start timer'}</button></div>`}
     ${pt ? `<div class="card item"><span class="dot">${I.book}</span><button class="txt" id="pt"><b>${esc(pt.name)}</b><span>${p.guide ? 'You are here' : 'Pattern'}</span></button><button class="btn sm" id="guide">Follow</button></div><button class="card here-card" id="here" hidden></button>` : ''}
+    ${done ? '' : `<button class="btn sm ghost block" id="chart">${I.ruler}${chartOf(p) ? `Chart: row ${chartOf(p).row} of ${chartOf(p).rows} · repeat ${chartOf(p).rep}` : 'Chart ruler'}</button>`}
     <div class="head"><h2>Counters</h2><span class="row">${done ? '' : `<button class="btn sm ghost" id="undo">Undo</button><button class="btn sm" id="newc">New</button>`}</span></div>
     ${p.counters.map((c) => `<div class="card cnt"><button class="cnt-h" data-ce="${c.id}"><b>${esc(c.name)}</b><span>${c.goal ? `goal ${c.goal}` : 'edit'}</span></button>
       <div class="counter"><button class="minus" data-c="${c.id}" data-d="-1" aria-label="${esc(c.name)} minus 1" ${done ? 'disabled' : ''}>−</button><b>${c.n}</b><button data-c="${c.id}" data-d="1" aria-label="${esc(c.name)} plus 1" ${done ? 'disabled' : ''}>+</button></div>
@@ -448,7 +455,7 @@ function projectPage(p) {
   on('back', () => go(tab)); on('edit', () => editProject(p));
   on('time', () => { toggleTimer(p); render(); }); on('undo', () => undo(p)); on('newc', () => editCounter(p));
   on('use', () => addUse(p)); on('care', () => editCare(p)); on('done', () => finish(p)); on('sum', () => summary(p)); on('reopen', () => reopen(p));
-  on('pt', () => go('patterns', pt.id)); on('guide', () => openGuide(pt, p)); on('here', () => openGuide(pt, p));
+  on('pt', () => go('patterns', pt.id)); on('guide', () => openGuide(pt, p)); on('chart', () => openChart(p, pt)); on('here', () => openGuide(pt, p));
   if (pt && p.guide && !done) hereCard(pt, p);
   $$('[data-c]').forEach((b) => (b.onclick = () => { count(p, p.counters.find((c) => c.id === b.dataset.c), Number(b.dataset.d)); render(); }));
   if (!done) $$('[data-ce]').forEach((b) => (b.onclick = () => editCounter(p, p.counters.find((c) => c.id === b.dataset.ce))));
@@ -463,24 +470,49 @@ function projectPage(p) {
 setInterval(() => { const el = $('#clock'), p = db.projects.find((x) => x.id === ui.open); if (el && p?.started) el.textContent = clock(spent(p)); }, 1000);
 
 /* ---------- patterns ---------- */
-async function openPdf(p, buf, at) { // at: the open guide, to show and move your place on the page
-  try { buf = buf || await fileGet(p.id); } catch { buf = null; }
+// The chart ruler: on the pattern's PDF, or on a photo of the chart.
+async function openChart(holder, pt) {
+  const key = holder.id + ':chart', img = await fileGet(key).catch(() => null), own = img && (!pt?.pdf || holder.chartImg);
+  if (own && holder.chartImg) { openPdf({ id: holder.id, name: 'Chart' }, null, null, { holder, img: key }); return; }
+  if (pt?.pdf && holder.chart?.rows) { openPdf(pt, null, null, { holder }); return; }
+  sheet(`<h2>Chart ruler</h2><p class="sub">A ruler marks the row you are on. Tap the arrow when a row is done, and Repeat when you start the chart again.</p>${pt?.pdf ? '<button class="btn block" id="c-pdf">Use the chart in the PDF</button><p class="muted">Scroll to the page with the chart, then tap the ruler at the top.</p>' : ''}<label class="btn ${pt?.pdf ? 'ghost' : ''} block" for="c-file" role="button">Use a photo of the chart</label><input type="file" id="c-file" accept="image/*" hidden>`, (el, close) => {
+    if ($('#c-pdf', el)) $('#c-pdf', el).onclick = () => { close(); openPdf(pt, null, { steps: [], g: null, holder, plain: true }); };
+    $('#c-file', el).onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { await filePut(key, await shrink(f, 1800, 0.9)); } catch { toast('The photo could not be opened'); return; } close(); delete holder.chartImg; openPdf({ id: holder.id, name: 'Chart' }, null, null, { holder, img: key }); };
+  });
+}
+// at: the open guide, to show and move your place on the page. ch: { holder, img } opens with the chart ruler on.
+async function openPdf(p, buf, at, ch) {
+  const holder = ch?.holder || (at && at.holder) || p;
+  try { buf = buf || await fileGet(ch?.img || p.id); } catch { buf = null; }
   if (!buf) { toast('The PDF is not on this device'); return; }
   const el = document.createElement('div'); el.className = 'viewer';
-  el.innerHTML = `<header><button class="round" data-x aria-label="Close">${I.close}</button><b>${esc(p.name || 'Pattern')}</b><span class="row"><button class="round" data-z="-1" aria-label="Zoom out">${I.minus}</button><button class="round" data-z="1" aria-label="Zoom in">${I.plus}</button></span></header><div class="pages"><p class="sub it">Opening the PDF…</p></div>`;
+  el.innerHTML = `<header><button class="round" data-x aria-label="Close">${I.close}</button><b>${esc(p.name || 'Pattern')}</b><span class="row">${p.id ? `<button class="round" data-rul aria-label="Chart ruler" aria-pressed="false">${I.ruler}</button>` : ''}<button class="round" data-z="-1" aria-label="Zoom out">${I.minus}</button><button class="round" data-z="1" aria-label="Zoom in">${I.plus}</button></span></header><div class="pages"><p class="sub it">Opening the PDF…</p></div>`;
   document.body.append(el); guard();
-  const box = $('.pages', el); let zoom = 1, handle = null;
+  const box = $('.pages', el); let zoom = 1, handle = null, rul = null;
+  const inView = () => { const m = box.getBoundingClientRect(), y = m.top + m.height / 2; return Number(($$('.pg', box).find((g) => g.getBoundingClientRect().bottom > y) || $('.pg', box)).dataset.n); };
+  const toggle = async (on) => {
+    if (!on) { rul?.close(); rul = null; } else if (!rul) {
+      const { ruler } = await import('./chart.js'), key = ch?.img ? 'chartImg' : 'chart', state = (holder[key] ||= {}); if (state.page) box.children[state.page - 1]?.scrollIntoView();
+      const n = state.page || inView(); for (let i = 0; i < 40 && !$(`.pg[data-n="${n}"] canvas, .pg[data-n="${n}"] img`, box); i++) await new Promise((q) => setTimeout(q, 80));
+      if (!el.isConnected || rul) return; const c0 = holder.counters?.[0];
+      rul = ruler({ el, box, zoom: (v) => { if (v > zoom) { zoom = Math.min(3, v); box.style.setProperty('--z', zoom); } }, state, page: inView, save, toast, I, count: (d) => { if (c0) { count(holder, c0, d); render(); } else navigator.vibrate?.(8); } });
+    }
+    $('[data-rul]', el)?.setAttribute('aria-pressed', !!rul);
+  };
   el.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if ('x' in b.dataset) { handle?.close(); el.remove(); }
+    if ('x' in b.dataset) { rul?.close(); handle?.close(); el.remove(); if (tab !== 'studio') render(); }
+    if ('rul' in b.dataset) toggle(!rul);
     if (b.dataset.z) { zoom = Math.max(1, Math.min(3, zoom + Number(b.dataset.z) * 0.5)); box.style.setProperty('--z', zoom); }
   });
   try {
+    if (ch?.img) { const im = await loadImage(buf); im.alt = 'Chart'; box.innerHTML = '<div class="pg" data-n="1"></div>'; box.firstChild.append(im); await toggle(true); return; }
     const { view: show } = await import('./pdf.js');
     box.innerHTML = '';
-    handle = await show(buf, box, at && ((i) => { if (at.steps[i].head) return; at.g.step = i; at.g.row = 0; at.moved(); handle.mark(i); toast('Marked. You are here now'); }));
+    handle = await show(buf, box, at?.g && ((i) => { if (at.steps[i].head) return; at.g.step = i; at.g.row = 0; at.moved(); handle.mark(i); toast('Marked. You are here now'); }));
     if (!el.isConnected) { handle.close(); return; }
-    if (at) { zoom = 1.5; box.style.setProperty('--z', zoom); await handle.place(at.steps.map((s) => s.t)); toast(await handle.mark(at.g.step, true) ? 'You are here. Tap a line to move the marker' : 'Your place was not found in the PDF. Tap a line to mark it'); }
+    if (ch) { await toggle(true); return; }
+    if (at?.g) { zoom = 1.5; box.style.setProperty('--z', zoom); await handle.place(at.steps.map((s) => s.t)); toast(await handle.mark(at.g.step, true) ? 'You are here. Tap a line to move the marker' : 'Your place was not found in the PDF. Tap a line to mark it'); }
   } catch { box.innerHTML = '<p class="sub">This PDF could not be opened.</p>'; }
 }
 
@@ -551,7 +583,7 @@ async function openGuide(pt, project) {
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('button, .step'); if (!b) return; const d = b.dataset;
     if ('x' in d) close();
-    else if ('pdf' in d) openPdf(pt, null, g && { steps, g, moved: () => { save(); paint(true); } });
+    else if ('pdf' in d) openPdf(pt, null, g && { steps, g, holder, moved: () => { save(); paint(true); } });
     else if ('save' in d) { text = $('#g-text', el).value.trim(); if (text.length < 10) { toast('That text is too short'); return; } await filePut(textKey(pt.id), text).catch(() => toast('The text could not be saved')); start(); }
     else if ('edit' in d) paste();
     else if ('sizes' in d) formSheet({ title: 'Sizes', fields: [{ key: 'sizes', label: 'In the same order as in the pattern', ph: 'S, M, L, XL' }], onSave: (o) => { pt.sizes = o.sizes; start(); } });
@@ -627,12 +659,12 @@ function editPattern(p) {
         if (pdf) { await filePut(rec.id, pdf.buf); await (pdf.text ? filePut(textKey(rec.id), pdf.text) : fileDel(textKey(rec.id))); rec.pdf = { name: pdf.name, pages: pdf.pages }; rec.thumb = pdf.thumb; navigator.storage?.persist?.(); }
         if (pdf === null) { await fileDel(rec.id); await fileDel(textKey(rec.id)); delete rec.pdf; delete rec.thumb; }
       } catch { toast('The PDF could not be saved. Your phone may be full.'); return; }
-      if (pdf !== undefined) [rec, ...db.projects.filter((x) => x.patternId === rec.id)].forEach((x) => delete x.guide); // new text, new steps
+      if (pdf !== undefined) [rec, ...db.projects.filter((x) => x.patternId === rec.id)].forEach((x) => { delete x.guide; delete x.chart; }); // new text, new steps
       Object.assign(rec, o);
       if (!p) db.patterns.push(rec);
       close(); save(); go('patterns', rec.id); toast('Pattern saved');
     });
-    confirmTap($('[data-del]', el), () => { fileDel(p.id); fileDel(textKey(p.id)); db.patterns = db.patterns.filter((x) => x !== p); close(); save(); go('patterns'); });
+    confirmTap($('[data-del]', el), () => { fileDel(p.id); fileDel(textKey(p.id)); fileDel(p.id + ':chart'); db.patterns = db.patterns.filter((x) => x !== p); close(); save(); go('patterns'); });
   });
 }
 function patternPage(p) {
@@ -645,11 +677,12 @@ function patternPage(p) {
     <div class="card fit ${m ? (m.ok ? 'yes' : 'nope') : ''}">${m ? `<b>${m.ok ? 'You can make this now' : 'Not enough in your stash'}</b><span>${esc(m.text)}.</span>` : '<b>Does your stash cover it?</b><span>Edit the pattern and enter meters of yarn or fabric, and the app will check.</span>'}</div>
     <button class="btn hot block" id="start">Start project</button>
     <div class="two"><button class="btn sm" id="guide">Open guide</button><button class="btn sm ghost" id="queue">${p.queue ? 'In queue ✓' : 'Want to make'}</button></div>
-    ${p.pdf ? '<button class="btn sm ghost block" id="pdf">View PDF</button>' : ''}
+    <div class="two">${p.pdf ? '<button class="btn sm ghost" id="pdf">View PDF</button>' : ''}<button class="btn sm ghost" id="chart">${I.ruler}${chartOf(p) ? `Chart: row ${chartOf(p).row} of ${chartOf(p).rows} · repeat ${chartOf(p).rep}` : 'Chart ruler'}</button></div>
     ${rows.length ? `<dl class="card facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
     ${link ? `<a class="btn sm ghost" href="${esc(link)}" target="_blank" rel="noopener">Open link</a>` : ''}</div>`;
   $('#back').onclick = () => go(tab); $('#edit').onclick = () => editPattern(p);
   $('#guide').onclick = () => openGuide(p); if ($('#pdf')) $('#pdf').onclick = () => openPdf(p);
+  $('#chart').onclick = () => openChart(p, p);
   $('#queue').onclick = () => { p.queue = !p.queue; save(); render(); toast(p.queue ? 'Added to your queue' : 'Removed from your queue'); };
   $('#start').onclick = () => {
     const y = m?.best;
@@ -718,7 +751,7 @@ const screens = {
       ${top ? `<div class="head"><h2>${rest.length ? 'Also in progress' : 'Something new?'}</h2><button class="btn sm" id="add">New project</button></div>` : ''}
       ${rest.length ? `<div class="list">${rest.map((p) => `<div class="card item"><button class="item grow" data-p="${p.id}">${thumb(p, I.folder)}<span class="txt"><b>${esc(p.name)}</b><span>${sub(p)}</span></span></button><button class="plus1" data-row="${p.id}" aria-label="Add 1 to ${esc(p.name)}">+1</button></div>`).join('')}</div>` : ''}
       ${can.length ? `<h2>You can make these now</h2><div class="list">${can.slice(0, 3).map((p) => `<button class="card item" data-t="${p.id}">${thumb(p, I.book)}<span class="txt"><b>${esc(p.name)}</b><span>Your stash covers it</span></span></button>`).join('')}</div>` : ''}
-      <button class="card promo" data-go="studio"><span class="grow"><b>Try colors</b><span>Sweaters, socks, hats and more in your own colors, or recolor a photo.</span></span>${I.sweater}</button>
+      <button class="card promo" data-go="studio"><span class="grow"><b>Color lab</b><span>Sweaters, socks, hats and more in your own colors, or recolor a photo.</span></span>${I.sweater}</button>
       <div class="stats"><div><b>${db.projects.filter((p) => p.status === 'Finished').length}</b><span>finished</span></div><div><b>${fmt(skeins)}</b><span>skeins</span></div><div><b>${Math.round(db.projects.reduce((s, p) => s + spent(p), 0) / 3600000)}</b><span>hours</span></div></div>
     </div>`;
     $('#gear').onclick = settings; $('#add').onclick = () => editProject();
@@ -786,9 +819,9 @@ function openDesign(d) {
     <button class="btn block" id="d-open">Open in studio</button>
     <button class="btn ghost block" id="d-pro">Start a project</button>
     <button class="btn sm danger block" id="d-del">Delete</button>`, (el, close) => {
-    $('#d-open', el).onclick = () => { db.current = structuredClone(d.design); ui.photo = null; ui.seg = null; ui.onPhoto = false; save(); close(); go('studio'); };
-    $('#d-pro', el).onclick = () => { close(); editProject(null, { name: d.name }); };
-    confirmTap($('#d-del', el), () => { db.designs = db.designs.filter((x) => x !== d); save(); close(); render(); });
+    $('#d-open', el).onclick = async () => { db.current = structuredClone(d.design); ui.photo = null; ui.seg = null; ui.onPhoto = false; ui.undo = []; ui.compare = false; ui.mode = 'colors'; db.lab = 0; if (d.photo && await openShot(d.id + ':photo').catch(() => false)) keepShot(); save(); close(); go('studio'); paintPhoto(); };
+    $('#d-pro', el).onclick = () => { close(); const c = d.design, used = (d.photo ? c.shot : c.yarns?.[c.garment] || (c.pattern ? c.pattern.palette : Object.values(c.zones))).map((q) => q.toLowerCase()); editProject(null, { name: d.name, uses: db.yarn.filter((y) => used.includes(y.color?.toLowerCase())).map((y) => ({ t: 'yarn', id: y.id, name: y.name, n: 1 })) }); };
+    confirmTap($('#d-del', el), () => { fileDel(d.id + ':photo'); db.designs = db.designs.filter((x) => x !== d); save(); close(); render(); });
   });
 }
 
@@ -798,8 +831,10 @@ const ZONE_LABEL = { body: 'Body', sleeves: 'Sleeves', collar: 'Collar', cuffs: 
 
 const template = () => GARMENTS[db.current.garment]?.yarns && GARMENTS[db.current.garment];
 const yarnsOf = () => { const d = db.current; d.yarns ||= {}; return (d.yarns[d.garment] ||= [...template().colors]); };
+const onShot = () => !!(ui.onPhoto && ui.photo && ui.seg && db.current.shot);
 function areas() {
   const d = db.current, t = template();
+  if (onShot()) return d.shot.map((c, i) => ({ id: 'p' + i, label: d.shot.length > 1 ? 'Color ' + (i + 1) : 'Garment', color: c }));
   if (t) return yarnsOf().map((c, i) => ({ id: 'c' + i, label: t.yarns[i], color: c }));
   const ribs = ['collar', 'cuffs', 'hem'].map((z) => ({ id: z, label: ZONE_LABEL[z], color: d.zones[z] }));
   if (!d.pattern) return [{ id: 'body', label: 'Body', color: d.zones.body }, { id: 'sleeves', label: 'Sleeves', color: d.zones.sleeves }, ...ribs];
@@ -807,24 +842,46 @@ function areas() {
   return [...d.pattern.palette.map((c, i) => ({ id: 'p' + i, label: word + (i + 1), color: c })), ...(d.pattern.rib ? [] : ribs)];
 }
 function paintPhoto() {
-  if (!ui.photo || !ui.seg) return;
-  const d = db.current;
-  const colors = ui.seg.areas.map((a) => (a[0] === 'p' || a === 'body'
-    ? (d.pattern ? d.pattern.palette[(Number(a.slice(1)) || 0) % d.pattern.palette.length] : d.zones.body) : d.zones[a]));
-  import('./photo.js').then(({ recolor }) => recolor(ui.photo, ui.seg, colors));
+  if (!ui.photo || !ui.seg || !db.current.shot) return;
+  import('./photo.js').then(({ recolor }) => { if (ui.seg && ui.seg.means.length === db.current.shot?.length) recolor(ui.photo, ui.seg, db.current.shot); });
+}
+// A whole set of colors at once: on the photo, or on a drawn garment. Used by the ideas, on a copy for their pictures.
+const slots = () => { const d = db.current; return onShot() ? d.shot.length : template() ? template().yarns.length : d.pattern ? d.pattern.palette.length : 2; };
+function dress(d, colors) {
+  if (onShot()) { d.shot = colors.slice(); drawAlike(d); return d; }
+  if (template()) { d.yarns ||= {}; d.yarns[d.garment] = colors.slice(); } else if (d.pattern) { d.pattern.palette = colors.slice(); if (!d.pattern.rib) for (const z of ['collar', 'cuffs', 'hem']) d.zones[z] = colors[0]; } else d.zones = { body: colors[0], sleeves: colors[0], collar: colors[1], cuffs: colors[1], hem: colors[1] };
+  return d;
+}
+const worn = () => { const d = db.current; return (onShot() ? d.shot : template() ? yarnsOf() : d.pattern ? d.pattern.palette : [d.zones.body, d.zones.collar]).map((c) => c.toLowerCase()); };
+// The drawing takes the photo's colors for as long as it still shows the photo's pattern.
+function drawAlike(d) { if (d.pattern?.kind === 'photo') d.shot.forEach((c, i) => { if (i < d.pattern.palette.length) d.pattern.palette[i] = c; }); else if (d.shot.length === 1 && !d.pattern) for (const z in d.zones) d.zones[z] = d.shot[0]; }
+// Undo: call snap() before a change. `full` also keeps the areas of the photo.
+function snap(full) { const g = ui.seg; ui.undo.push({ cur: JSON.stringify(db.current), photo: ui.photo, ...(full && g && { seg: { labels: g.labels.slice(), alpha: g.alpha.slice(), means: g.means.slice(), palette: g.palette.slice() } }) }); if (ui.undo.length > 15) ui.undo.shift(); const b = $('#st-undo'); if (b) b.disabled = false; }
+function undoLab(quiet) {
+  const u = ui.undo.pop(); if (!u) return; const kept = db.current.kept; db.current = JSON.parse(u.cur); if (kept) db.current.kept = kept;
+  if (u.seg && ui.seg) { Object.assign(ui.seg, u.seg, { tone: null, share: null, small: null }); keepShot(); }
+  save(); if (studio) { studio.design = db.current; studio.build(); } paintPhoto(); panel(); if (!quiet) toast('Undone');
+}
+// The photo and its areas are stored, so the work is still there the next time the app is opened.
+let shotT; function keepShot() { clearTimeout(shotT); shotT = setTimeout(async () => { if (!ui.seg) return; try { const { pack } = await import('./lab.js'); await filePut('lab', await pack(ui.seg)); db.lab = 1; save(); } catch { /* the photo still works for now */ } }, 500); }
+async function openShot(key) {
+  const buf = await fileGet(key).catch(() => null); if (!buf || !db.current.shot) return false;
+  const { unpack } = await import('./lab.js'), r = await unpack(buf); if (r.seg.means.length !== db.current.shot.length) return false;
+  ui.photo = r.canvas; ui.seg = r.seg; ui.onPhoto = true; ui.undo = []; return true;
 }
 const refresh = () => { studio?.applyColors(); paintPhoto(); };
 function putColor(hex) {
   const d = db.current;
-  if (template()) yarnsOf()[Number(ui.area.slice(1))] = hex;
+  if (onShot()) { d.shot[Number(ui.area.slice(1))] = hex; drawAlike(d); }
+  else if (template()) yarnsOf()[Number(ui.area.slice(1))] = hex;
   else if (ui.area === 'all') { for (const z in d.zones) d.zones[z] = hex; d.pattern = null; }
   else if (ui.area[0] === 'p' && d.pattern) d.pattern.palette[Number(ui.area.slice(1))] = hex;
   else d.zones[ui.area] = hex;
   refresh();
 }
-function setColor(hex) { putColor(hex); save(); panel(); }
+function setColor(hex) { snap(); putColor(hex); save(); panel(); }
 function setPattern(kind) {
-  const d = db.current, R = 48;
+  snap(); const d = db.current, R = 48;
   const base = d.pattern ? d.pattern.palette[0] : d.zones.body;
   const second = d.pattern?.palette[1] || (base.toLowerCase() === '#f3e6cf' ? '#68b9ad' : '#f3e6cf');
   if (kind === 'solid') { d.zones.body = d.zones.sleeves = base; d.pattern = null; ui.area = 'body'; }
@@ -836,24 +893,25 @@ function setPattern(kind) {
 }
 
 function colorRows(list) {
-  const cur = (list.find((a) => a.id === ui.area) || {}).color?.toLowerCase();
+  const cur = (list.find((a) => a.id === ui.area) || {}).color?.toLowerCase(), pct = onShot() && list.length > 1 ? ui.share : null, own = db.yarn.filter((y) => y.color);
   return `<div class="scroller" role="tablist" aria-label="Area to color">
-      ${template() ? '' : `<button class="chip ${ui.area === 'all' ? 'on' : ''}" data-a="all">Whole garment</button>`}
-      ${list.map((a) => `<button class="chip ${a.id === ui.area ? 'on' : ''}" data-a="${a.id}"><i style="background:${esc(a.color)}"></i>${a.label}</button>`).join('')}</div>
+      ${template() || onShot() ? '' : `<button class="chip ${ui.area === 'all' ? 'on' : ''}" data-a="all">Whole garment</button>`}
+      ${list.map((a) => `<button class="chip ${a.id === ui.area ? 'on' : ''}" data-a="${a.id}"><i style="background:${esc(a.color)}"></i>${a.label}${pct ? ` <small>${Math.round(pct[Number(a.id.slice(1))] * 100)}%</small>` : ''}</button>`).join('')}</div>
     <div class="scroller"><label class="sw custom" title="Any color"><input type="color" id="st-custom" value="${esc(cur || '#7f9fe0')}" aria-label="Pick any color"></label>
-      ${SWATCHES.map((c) => `<button class="sw ${c === cur ? 'on' : ''}" data-c="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}</div>`;
+      ${SWATCHES.map((c) => `<button class="sw ${c === cur ? 'on' : ''}" data-c="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}</div>
+    ${own.length ? `<div class="scroller" aria-label="Colors from my yarn"><span class="lbl">My yarn</span>${own.map((y) => `<button class="chip ${y.color.toLowerCase() === cur ? 'on' : ''}" data-c="${esc(y.color)}"><i style="background:${esc(y.color)}"></i>${esc(y.name)}</button>`).join('')}</div>` : ''}`;
 }
 function bindColorRows(body) {
   $$('[data-a]', body).forEach((b) => (b.onclick = () => { ui.area = b.dataset.a; panel(); }));
   $$('[data-c]', body).forEach((b) => (b.onclick = () => setColor(b.dataset.c)));
   const custom = $('#st-custom');
-  custom.oninput = () => putColor(custom.value); // live, without rebuilding the panel (keeps the picker open)
+  let first = true; custom.oninput = () => { if (first) { snap(); first = false; } putColor(custom.value); }; // live, without rebuilding the panel (keeps the picker open)
   custom.onchange = () => { save(); panel(); };
   $('#st-tabs .on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); $('.chip.on', body)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 const EMPTY = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', pictures = {}; // garment pictures are drawn once, on first use
-const TABS = [['garment', 'Garment'], ['colors', 'Color'], ['pattern', 'Pattern'], ['fit', 'Fit'], ['length', 'Length'], ['neck', 'Neck']];
+const TABS = [['garment', 'Garment'], ['colors', 'Color'], ['ideas', 'Ideas'], ['fix', 'Fix areas'], ['pattern', 'Pattern'], ['fit', 'Fit'], ['length', 'Length'], ['neck', 'Neck']];
 const CHOICES = {
   pattern: [['solid', 'Solid'], ['stripes', 'Thin stripes'], ['wide', 'Wide stripes'], ['block', 'Color block']],
   fit: [['slim', 'Slim'], ['regular', 'Regular'], ['oversized', 'Oversized']],
@@ -862,18 +920,23 @@ const CHOICES = {
 };
 function panel() {
   const body = $('#st-body'); if (!body) return;
-  const d = db.current, tabs = TABS.filter(([k]) => (GARMENTS[d.garment] || GARMENTS.classic).tabs.includes(k)), list = areas(), onPhoto = !!(ui.onPhoto && ui.photo);
-  if ((ui.area !== 'all' || template()) && !list.some((a) => a.id === ui.area)) ui.area = list[0].id;
-  if (onPhoto || !tabs.some(([k]) => k === ui.mode)) ui.mode = 'colors';
+  const d = db.current, onPhoto = !!(ui.onPhoto && ui.photo), tabs = TABS.filter(([k]) => (onPhoto ? onShot() && ['colors', 'ideas', 'fix'] : ['ideas', ...(GARMENTS[d.garment] || GARMENTS.classic).tabs]).includes?.(k)), list = areas();
+  if ((ui.area !== 'all' || template() || onPhoto) && !list.some((a) => a.id === ui.area)) ui.area = list[0].id;
+  if (!tabs.some(([k]) => k === ui.mode)) ui.mode = 'colors';
+  if (ui.mode === 'fix') ui.compare = false;
   $('#stage').classList.toggle('photo-on', onPhoto);
-  $('#st-tabs').innerHTML = onPhoto ? '' : tabs.map(([k, l]) => `<button role="tab" aria-selected="${k === ui.mode}" class="${k === ui.mode ? 'on' : ''}" data-m="${k}">${l}</button>`).join('');
+  $('#st-tabs').innerHTML = tabs.map(([k, l]) => `<button role="tab" aria-selected="${k === ui.mode}" class="${k === ui.mode ? 'on' : ''}" data-m="${k}">${l}</button>`).join('');
   $$('#st-tabs button').forEach((b) => (b.onclick = () => { ui.mode = b.dataset.m; panel(); }));
-  $('#st-view').innerHTML = I.camera + (onPhoto ? 'Show drawing' : 'Show from photo');
-  $('#st-mix').hidden = onPhoto;
+  $('#st-view').innerHTML = I.camera + (onPhoto ? 'Show drawing' : ui.photo ? 'Show from photo' : 'Use your own photo');
+  $('#st-undo').disabled = !ui.undo.length; $('#st-cmp').hidden = !onShot() || ui.mode === 'fix'; $('#st-cmp').setAttribute('aria-pressed', ui.compare); $('#st-mix').hidden = ui.mode === 'fix' || (onPhoto && !onShot());
+  $('#st-view').hidden = ui.mode === 'fix'; $('#stage').classList.toggle('fixing', ui.mode === 'fix'); compare();
+  if (onShot() && !ui.seg.share) { import('./lab.js').then(({ shares }) => { if (ui.seg) { ui.share = shares(ui.seg); if (ui.mode === 'colors') panel(); } }); } ui.share = ui.seg?.share;
+  if (ui.mode === 'ideas') { ideasPanel(body); return; }
+  if (ui.mode === 'fix') { fixPanel(body, list); return; }
   if (ui.mode === 'colors') {
-    body.innerHTML = colorRows(list) + (onPhoto ? '<div class="photo-pane"><label class="btn sm ghost" for="st-file">New photo</label><button class="btn sm ghost" id="st-orig">Reset</button><button class="btn sm" id="st-dl">Save photo</button></div>' : '');
+    body.innerHTML = colorRows(list) + (onPhoto ? `<div class="photo-pane"><label class="btn sm ghost" for="st-file">New photo</label>${onShot() ? '<button class="btn sm ghost" id="st-orig">Reset</button><button class="btn sm" id="st-dl">Share</button>' : ''}</div>` : '');
     bindColorRows(body);
-    if (onPhoto) { $('#st-orig').onclick = () => applyPhoto(); $('#st-dl').onclick = savePhoto; }
+    if (onShot()) { $('#st-orig').onclick = () => { snap(); d.shot = ui.seg.palette.slice(); drawAlike(d); save(); refresh(); panel(); }; $('#st-dl').onclick = shareLab; }
   } else if (ui.mode === 'garment') {
     const cur = d.garment || 'classic';
     body.innerHTML = `<div class="scroller garments" role="radiogroup" aria-label="Garment">${Object.entries(GARMENTS).map(([k, g]) => `<button role="radio" aria-checked="${k === cur}" class="${k === cur ? 'on' : ''}" data-v="${k}"><img alt="" src="${pictures[k] || EMPTY}">${esc(g.label)}</button>`).join('')}</div>`;
@@ -891,9 +954,56 @@ function panel() {
     }));
   }
 }
+// Ready-made color sets shown on the garment itself, and the ones you kept.
+async function ideasPanel(body) {
+  const run = (ui.run = (ui.run || 0) + 1), L = await import('./lab.js'), S = onShot() ? null : (await import('./sweater.js')).Sweater; if (run !== ui.run || ui.mode !== 'ideas' || !body.isConnected) return;
+  const d = db.current, n = slots(), kept = (d.kept || []).filter((k) => k.length === n), now = worn().join(), list = [...kept.map((colors, i) => ({ name: 'Kept ' + (i + 1), colors, kept: 1 })), ...L.ideas(n, ui.page, db.yarn)];
+  const pic = (c) => (S ? S.picture(dress(structuredClone(d), c), 150) : L.thumb(ui.seg, c)), x = $('.ideas', body)?.scrollLeft || 0;
+  body.innerHTML = `<div class="scroller ideas">${list.map((q, i) => `<button data-i="${i}" class="${q.colors.join() === now ? 'on' : ''} ${q.kept || q.own ? 'mine' : ''}"><img alt="" src="${EMPTY}"><span>${esc(q.name)}</span></button>`).join('')}<button data-more class="more">${I.mix}<span>More ideas</span></button></div>
+    <div class="photo-pane"><button class="btn sm ghost" id="i-keep">${kept.some((k) => k.join() === now) ? 'Remove from kept' : 'Keep this one'}</button><button class="btn sm" id="i-share">Share</button></div>`;
+  $('.ideas', body).scrollLeft = x;
+  $$('[data-i]', body).forEach((b) => (b.onclick = () => { snap(); dress(d, list[b.dataset.i].colors); save(); refresh(); $$('[data-i]', body).forEach((o) => o.classList.toggle('on', o === b)); $('#i-keep').textContent = list[b.dataset.i].kept ? 'Remove from kept' : 'Keep this one'; }));
+  $('[data-more]', body).onclick = () => { ui.page++; $('.ideas', body).scrollLeft = 0; panel(); };
+  $('#i-keep').onclick = () => { const c = worn(), all = d.kept || [], at = all.findIndex((k) => k.join() === c.join()); if (at >= 0) all.splice(at, 1); else { all.push(c); if (all.length > 8) all.shift(); } d.kept = all; save(); toast(at >= 0 ? 'Removed' : kept.length ? 'Kept. Share to ask friends which one to make' : 'Kept. Keep one more to compare them'); panel(); };
+  $('#i-share').onclick = shareLab;
+  for (const [i, q] of list.entries()) { if (run !== ui.run || !body.isConnected) return; const im = $(`[data-i="${i}"] img`, body); if (im) im.src = pic(q.colors); await new Promise((r) => setTimeout(r)); }
+}
+// Correct the areas the app found: paint with a finger.
+function fixPanel(body, list) {
+  body.innerHTML = `<div class="scroller" role="tablist" aria-label="What to paint">${list.map((a) => `<button class="chip ${!ui.erase && a.id === ui.area ? 'on' : ''}" data-a="${a.id}"><i style="background:${esc(a.color)}"></i>${a.label}</button>`).join('')}${list.length < 8 ? '<button class="chip" data-new>+ New area</button>' : ''}<button class="chip ${ui.erase ? 'on' : ''}" data-er>Not the garment</button></div>
+    <div class="photo-pane"><span class="sizes" role="radiogroup" aria-label="Brush size">${[1, 2, 3].map((n) => `<button role="radio" aria-checked="${ui.brush === n}" data-b="${n}" aria-label="${['Small', 'Medium', 'Large'][n - 1]}"><i style="width:${n * 8}px;height:${n * 8}px"></i></button>`).join('')}</span><button class="btn sm ${ui.smart ? '' : 'ghost'}" id="x-smart" aria-pressed="${ui.smart}">Follow edges ${ui.smart ? 'on' : 'off'}</button></div>
+    <p class="muted">Pick an area, then paint on the photo. Pinch to zoom in.</p>`;
+  $$('[data-a]', body).forEach((b) => (b.onclick = () => { ui.area = b.dataset.a; ui.erase = false; panel(); }));
+  $$('[data-b]', body).forEach((b) => (b.onclick = () => { ui.brush = Number(b.dataset.b); panel(); }));
+  $('[data-er]', body).onclick = () => { ui.erase = true; panel(); }; $('#x-smart').onclick = () => { ui.smart = !ui.smart; panel(); };
+  if ($('[data-new]', body)) $('[data-new]', body).onclick = () => { snap(true); const d = db.current, used = worn(), c = ['#d7263d', '#f2c94c', '#2f5aa8', '#2e8b6f', '#f3a6b8', '#5b3f8c', '#f2994a', '#f3e6cf'].find((q) => !used.includes(q)) || '#2b2b2e'; d.shot.push(c); ui.seg.means.push([128, 128, 128]); ui.seg.palette.push('#808080'); ui.seg.tone = ui.seg.share = ui.seg.small = null; ui.area = 'p' + (d.shot.length - 1); ui.erase = false; save(); keepShot(); panel(); toast('Now paint the new area'); };
+  $('.chip.on', body)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+// Before and after on top of each other, with a line to drag.
+async function compare() {
+  const z = $('.photo .zoom'); if (!z) return; const old = $('.before', z); if (!ui.compare || !onShot()) { old?.remove(); $('.cut', z)?.remove(); return; } if (old) return;
+  const { full } = await import('./lab.js'); if (!ui.compare || !ui.seg || $('.before', z) || !z.isConnected) return; const b = full(ui.seg), l = document.createElement('div'); b.className = 'before'; l.className = 'cut'; l.innerHTML = '<span>Before</span><span>After</span>'; z.append(b, l); z.style.setProperty('--cut', '50%');
+}
+// Share cards: the photo, before and after, or several versions to ask friends about.
+async function shareLab() {
+  const L = await import('./lab.js'), S = onShot() ? null : (await import('./sweater.js')).Sweater, d = db.current, seg = onShot() ? ui.seg : null, n = slots(), now = worn(), kept = (d.kept || []).filter((k) => k.length === n);
+  const vote = (kept.some((k) => k.join() === now.join()) ? kept : [...kept, now]).slice(-4), draw = async (c) => (seg ? L.full(seg, c) : loadImage(S.picture(dress(structuredClone(d), c), 900))), focus = seg && L.bounds(seg);
+  const kinds = [...(seg ? [['ba', 'Before and after']] : []), ['one', seg ? 'Just the photo' : 'My colors'], ['vote', 'Help me choose']]; let canvas = null;
+  sheet(`<h2>Share</h2>${chips(kinds, kinds[0][0], 'k')}<img class="sum" alt="Preview" src="${EMPTY}"><p class="muted" id="s-note" hidden></p><button class="btn block" id="s-go">Share or save the image</button>`, (el) => {
+    let run = 0; const pick = async (k) => {
+      const me = ++run; $$('[data-k]', el).forEach((b) => b.classList.toggle('on', b.dataset.k === k)); const few = k === 'vote' && vote.length < 2; $('#s-note', el).hidden = !few; $('.sum', el).hidden = few; $('#s-go', el).disabled = true; canvas = null;
+      if (few) { $('#s-note', el).textContent = 'Go to Ideas and tap Keep this one on the colors you like. Then your friends can vote between up to four.'; return; }
+      await document.fonts?.load('600 40px Fredoka').catch(() => {});
+      const c = k === 'one' && seg ? L.full(seg, now) : k === 'ba' ? L.card([{ img: L.full(seg), colors: seg.palette, tag: 'Before' }, { img: L.full(seg, now), colors: now, tag: 'After' }], 'New colors, same knit', focus) : k === 'one' ? L.card([{ img: await draw(now), colors: now }], 'My colors') : L.card(await Promise.all(vote.map(async (v, i) => ({ img: await draw(v), colors: v, tag: String(i + 1) }))), 'Which one should I make?', focus);
+      if (me !== run) return; canvas = c; $('.sum', el).src = c.toDataURL('image/jpeg', 0.85); $('#s-go', el).disabled = false;
+    };
+    $$('[data-k]', el).forEach((b) => (b.onclick = () => pick(b.dataset.k))); pick(kinds[0][0]); $('#s-go', el).onclick = () => canvas && shareCanvas(canvas, 'knit-nook-colors.jpg');
+  });
+}
 // New random colors for every area, keeping the pattern and shape.
 function mixColors() {
   const d = db.current, pool = SWATCHES.slice().sort(() => Math.random() - 0.5);
+  snap(); if (onShot()) { d.shot = d.shot.map((_, i) => pool[i % pool.length]); drawAlike(d); save(); refresh(); panel(); return; }
   if (template()) { d.yarns[d.garment] = yarnsOf().map((_, i) => pool[i]); save(); refresh(); panel(); return; }
   if (d.pattern) d.pattern.palette = d.pattern.palette.map((_, i) => pool[i % pool.length]);
   d.zones = { body: pool[0], sleeves: pool[0], collar: pool[d.pattern ? 0 : 1], cuffs: pool[d.pattern ? 0 : 1], hem: pool[d.pattern ? 0 : 1] };
@@ -902,63 +1012,82 @@ function mixColors() {
 
 async function usePhoto(file) {
   const { loadPhoto } = await import('./photo.js');
-  try { ui.photo = await loadPhoto(file); } catch { toast('That file could not be opened as a photo'); return; }
-  ui.seg = null; ui.onPhoto = true; showPhoto(); applyPhoto();
-}
-async function applyPhoto() {
-  const { analyze } = await import('./photo.js');
-  if (ui.seg) ui.photo.getContext('2d').putImageData(ui.seg.orig, 0, 0); // analyze the untouched photo
-  const r = analyze(ui.photo);
+  let c; try { c = await loadPhoto(file); } catch { toast('That file could not be opened as a photo'); return; }
+  ui.photo = c; ui.seg = null; ui.undo = []; ui.compare = false; ui.erase = false; ui.onPhoto = true; ui.mode = 'colors'; delete db.current.shot; showPhoto(); $('.photo')?.classList.add('busy'); panel();
+  await new Promise((r) => setTimeout(r, 60)); const { analyze } = await import('./photo.js'), r = analyze(c); if (ui.photo !== c) return; $('.photo')?.classList.remove('busy');
   if (!r) { toast('Could not find the garment in this photo. Try one with a plain background.'); panel(); return; }
-  const d = db.current; d.garment = 'classic'; d.zones = r.zones; d.pattern = r.pattern; ui.seg = r.seg; studio?.build();
-  ui.area = r.pattern ? 'p0' : 'all';
-  save(); refresh(); panel();
-  toast(r.pattern ? `Found ${r.pattern.palette.length} colors. Tap one in the photo, then pick a new one.` : 'Pick a new color for the garment');
+  const d = db.current; d.garment = 'classic'; d.zones = r.zones; d.pattern = r.pattern; d.shot = r.seg.palette.slice(); d.kept = []; ui.seg = r.seg; ui.area = 'p0'; studio?.build(); $('.photo')?.closer?.();
+  save(); keepShot(); refresh(); panel();
+  toast(d.shot.length > 1 ? `Found ${d.shot.length} colors. Tap one in the photo, then pick a new one.` : 'Pick a new color for the garment');
 }
-const savePhoto = () => shareCanvas(ui.photo, 'recolored.jpg');
+// The photo on the stage: tap to choose an area, paint in Fix areas, drag the line in Compare, pinch to zoom.
 function showPhoto() {
   const stage = $('#stage'); if (!stage) return;
   $('.photo', stage)?.remove();
   if (!ui.photo || !ui.onPhoto) return;
-  const box = document.createElement('div'); box.className = 'photo';
-  box.append(ui.photo);
-  stage.append(box);
-  ui.photo.onpointerdown = async (e) => {
-    e.stopPropagation();
-    if (!ui.seg) return;
-    const { labelAt } = await import('./photo.js');
-    const r = ui.photo.getBoundingClientRect();
-    const k = labelAt(ui.photo, ui.seg, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
-    if (k === 255) { toast('Tap on the garment itself'); return; }
-    const a = ui.seg.areas[k], pat = db.current.pattern;
-    ui.area = a[0] === 'p' || a === 'body' ? (pat ? 'p' + ((Number(a.slice(1)) || 0) % pat.palette.length) : 'all') : a;
-    panel();
+  const box = document.createElement('div'), z = document.createElement('div'), cv = ui.photo; box.className = 'photo'; z.className = 'zoom'; z.style.setProperty('--r', cv.width / cv.height); z.append(cv); box.append(z); stage.append(box);
+  let L; import('./lab.js').then((m) => { L = m; box.closer(); });
+  const at = { s: 1, x: 0, y: 0 }, put = () => { const w = box.clientWidth, h = box.clientHeight; at.x = Math.min(w * (at.s - 1) / 2, Math.max(-w * (at.s - 1) / 2, at.x)); at.y = Math.min(h * (at.s - 1) / 2, Math.max(-h * (at.s - 1) / 2, at.y)); z.style.transform = `translate(${at.x}px, ${at.y}px) scale(${at.s})`; };
+  // start close to the garment, so it fills the stage
+  box.closer = () => { if (!L || !ui.seg || at.free || !box.clientHeight) return; const [x, y, w, h] = L.bounds(ui.seg), W = z.clientWidth, H = z.clientHeight; at.s = Math.min(3, Math.max(1, Math.min(box.clientWidth / (w * W * 1.08), box.clientHeight / (h * H * 1.2)))); at.x = (0.5 - x - w / 2) * W * at.s; at.y = (0.5 - y - h / 2) * H * at.s; put(); };
+  new ResizeObserver(() => box.closer()).observe(box);
+  const pts = new Map(); let act = null, last = null, stay = false, moved = false, pinch = null;
+  const spot = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * cv.width, (e.clientY - r.top) / r.height * cv.height, cv.width / r.width]; };
+  const paint = (e) => {
+    const [x, y, k] = spot(e), r = [9, 18, 34][ui.brush - 1] * k, to = ui.erase ? 255 : Number(ui.area.slice(1)), from = last || [x, y], n = Math.max(1, Math.ceil(Math.hypot(x - from[0], y - from[1]) / (r * 0.6)));
+    for (let i = 1; i <= n; i++) { const b = L.dab(ui.seg, from[0] + (x - from[0]) * i / n, from[1] + (y - from[1]) * i / n, r, to, ui.smart, stay); if (b) L.quick(cv, ui.seg, db.current.shot, b); } last = [x, y];
   };
+  const cut = (e) => { const r = cv.getBoundingClientRect(); z.style.setProperty('--cut', Math.min(100, Math.max(0, (e.clientX - r.left) / r.width * 100)) + '%'); };
+  const two = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; };
+  box.onpointerdown = (e) => {
+    pts.set(e.pointerId, [e.clientX, e.clientY]); try { box.setPointerCapture(e.pointerId); } catch { /* fine without */ }
+    if (pts.size === 2) { if (act === 'paint' && last) undoLab(true); act = 'pinch'; last = null; const r = box.getBoundingClientRect(); pinch = { ...two(), at: { ...at }, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; return; }
+    if (pts.size > 1 || !ui.seg || !L) return; moved = false; last = null; act = ui.mode === 'fix' ? 'paint' : ui.compare ? 'cut' : 'tap'; if (act === 'paint') { const [x, y] = spot(e); stay = !ui.erase && x >= 0 && y >= 0 && x < cv.width && y < cv.height && ui.seg.alpha[Math.floor(y) * cv.width + Math.floor(x)] === 255; } // a stroke that starts on the garment stays on it if (act === 'cut') cut(e);
+  };
+  box.onpointermove = (e) => {
+    const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1];
+    if (act === 'pinch') { pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size < 2) return; const t = two(), s = Math.min(6, Math.max(1, pinch.at.s * t.d / pinch.d)); at.x = t.x - pinch.cx - (pinch.x - pinch.cx - pinch.at.x) * s / pinch.at.s; at.y = t.y - pinch.cy - (pinch.y - pinch.cy - pinch.at.y) * s / pinch.at.s; at.s = s; at.free = 1; put(); return; }
+    if (!moved && Math.hypot(dx, dy) < 6) return;
+    if (act === 'paint') { if (!last) { snap(true); const o = spot({ clientX: p[0], clientY: p[1] }); last = [o[0], o[1]]; } moved = true; paint(e); return; }
+    moved = true; pts.set(e.pointerId, [e.clientX, e.clientY]); if (act === 'cut') cut(e); else if (act === 'tap' && at.s > 1) { at.x += dx; at.y += dy; at.free = 1; put(); }
+  };
+  box.onpointerup = box.onpointercancel = (e) => {
+    if (!pts.delete(e.pointerId)) return; const was = act; if (pts.size) return; act = null;
+    if (was === 'paint') { if (!last) { if (e.type === 'pointercancel') return; snap(true); paint(e); } last = null; L.touched(ui.seg, ui.erase ? undefined : fresh()); save(); keepShot(); paintPhoto(); $('#st-undo').disabled = false; return; }
+    if (was !== 'tap' || moved || e.type === 'pointercancel' || !ui.seg) return;
+    const [x, y] = spot(e), i = Math.round(y) * cv.width + Math.round(x), k = x >= 0 && y >= 0 && x < cv.width && y < cv.height && ui.seg.alpha[i] === 255 ? ui.seg.labels[i] : 255;
+    if (k === 255) { toast('Tap on the garment itself'); return; } ui.area = 'p' + k; ui.mode = 'colors'; panel();
+  };
+  // a new area gets its real color from what was painted
+  const fresh = () => { const k = Number(ui.area.slice(1)); return ui.seg.palette[k] === '#808080' ? k : undefined; };
 }
 
 function renderStudio() {
   view.innerHTML = `<div class="studio">
-    <div class="head"><h1>Try colors</h1><span class="row"><button class="round" id="st-reset" aria-label="Start over">${I.reset}</button><button class="round" id="st-save" aria-label="Save design">${I.save}</button></span></div>
-    <div class="stage" id="stage"><button class="btn sm ghost" id="st-view"></button><button class="round" id="st-mix" aria-label="Random colors">${I.mix}</button></div>
+    <div class="head"><h1>Color lab</h1><span class="row"><button class="round" id="st-undo" aria-label="Undo">${I.undo}</button><button class="round" id="st-reset" aria-label="Start over">${I.reset}</button><button class="round" id="st-save" aria-label="Save design">${I.save}</button></span></div>
+    <div class="stage" id="stage"><button class="btn sm ghost" id="st-view"></button><button class="round" id="st-cmp" aria-label="Compare before and after" aria-pressed="false">${I.split}</button><button class="round" id="st-mix" aria-label="Random colors">${I.mix}</button></div>
     <input type="file" id="st-file" accept="image/*" hidden>
     <div class="st-tabs" id="st-tabs" role="tablist"></div>
     <div class="panel" id="st-body"></div>
   </div>`;
   $('#st-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) usePhoto(f); };
-  $('#st-view').onclick = () => { if (!ui.photo) { $('#st-file').click(); return; } ui.onPhoto = !ui.onPhoto; showPhoto(); panel(); };
+  $('#st-view').onclick = () => { if (!ui.photo) { $('#st-file').click(); return; } ui.onPhoto = !ui.onPhoto; ui.compare = false; showPhoto(); panel(); };
+  $('#st-undo').onclick = () => undoLab(); $('#st-cmp').onclick = () => { ui.compare = !ui.compare; panel(); };
   $('#st-mix').onclick = mixColors;
-  $('#st-reset').onclick = () => { db.current = DEFAULT_DESIGN(); ui.photo = null; ui.seg = null; ui.onPhoto = false; ui.area = 'body'; save(); showPhoto(); if (studio) { studio.design = db.current; studio.build(); } panel(); toast('Started over'); };
-  $('#st-save').onclick = () => {
-    if (!studio) return;
-    const thumb = studio.snapshot();
+  $('#st-reset').onclick = () => { snap(); clearTimeout(shotT); fileDel('lab'); db.lab = 0; ui.undo = []; ui.compare = false; ui.mode = 'colors'; db.current = DEFAULT_DESIGN(); ui.photo = null; ui.seg = null; ui.onPhoto = false; ui.area = 'body'; save(); showPhoto(); if (studio) { studio.design = db.current; studio.build(); } panel(); toast('Started over'); };
+  $('#st-save').onclick = async () => {
+    if (!studio) return; const seg = onShot() ? ui.seg : null, L = seg && await import('./lab.js');
+    const thumb = seg ? L.thumb(seg, db.current.shot) : studio.snapshot();
     sheet(`<h2>Save design</h2><img src="${thumb}" alt="" style="width:55%;align-self:center"><form class="stack"><label class="field">Name<input id="f-dname" required value="${esc((GARMENTS[db.current.garment] || GARMENTS.classic).label)} ${db.designs.length + 1}" autocomplete="off"></label><button class="btn block">Save to My designs</button></form>`, (el, close) => {
       $('form', el).addEventListener('submit', (e) => {
         e.preventDefault();
-        db.designs.push({ id: uid(), at: Date.now(), name: $('#f-dname', el).value.trim() || 'Design', thumb, design: structuredClone(db.current) });
+        const id = uid(); if (seg) L.pack(seg).then((b) => filePut(id + ':photo', b)).catch(() => toast('The photo could not be saved with the design'));
+        db.designs.push({ id, photo: !!seg, at: Date.now(), name: $('#f-dname', el).value.trim() || 'Design', thumb, design: structuredClone(db.current) });
         save(); close(); toast('Saved to Patterns → My designs');
       });
     });
   };
+  if (!ui.photo && db.lab && db.current.shot) openShot('lab').then((ok) => { if (ok && tab === 'studio') { showPhoto(); paintPhoto(); panel(); } }).catch(() => {});
   panel(); showPhoto();
   const stage = $('#stage');
   import('./sweater.js').then(({ Sweater }) => {
