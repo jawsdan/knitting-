@@ -13,6 +13,17 @@ const SETS = [
   ['Marigold', '#f0922f', '#4d2b3f', '#fdf1dc', '#5b9a8b'], ['Cream and ink', '#f8f1e3', '#22262e', '#b88a5a', '#8b9ca3'],
 ];
 const light = (h) => { const n = parseInt(h.slice(1), 16); return 0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255); };
+// Small steps away from black and grey: about as light or dark as the garment is now, with more and more color in it.
+const HUES = [[255, 'blue'], [155, 'green'], [350, 'berry'], [55, 'rust'], [195, 'teal'], [310, 'purple'], [80, 'honey'], [22, 'red']];
+function lch(L, C, h) {
+  const a = C * Math.cos(h * Math.PI / 180), b = C * Math.sin(h * Math.PI / 180), fy = (L + 16) / 116, f = (t) => (t ** 3 > 0.008856 ? t ** 3 : (t - 16 / 116) / 7.787), X = 0.95047 * f(fy + a / 500), Y = f(fy), Z = 1.08883 * f(fy - b / 200);
+  const l = [3.2406 * X - 1.5372 * Y - 0.4986 * Z, -0.9689 * X + 1.8758 * Y + 0.0415 * Z, 0.0557 * X - 0.204 * Y + 1.057 * Z]; if (C > 2 && l.some((v) => v < -0.001 || v > 1.001)) return lch(L, C - 2, h); // as much color as a screen can show
+  return '#' + l.map((v) => { v = Math.max(0, Math.min(1, v)); return Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)).toString(16).padStart(2, '0'); }).join('');
+}
+export function steps(from, page) {
+  const L = Math.max(24, Math.min(80, 100 * (light(from[0]) / 255) ** 0.85)), [h, name] = HUES[page % HUES.length];
+  return [['A hint of ', 14, 0], ['More ', 30, 5], ['All in: ', 62, 13]].map(([w, c, up]) => ({ name: w + name, step: true, colors: [lch(L + (L < 60 ? up : -up / 2), c, h), ...from.slice(1)] }));
+}
 // `n` colors per idea. Ideas made only from yarn in the stash come first.
 export function ideas(n, page, yarn = []) {
   const out = [], own = [...new Map(yarn.filter((y) => /^#[\da-f]{6}$/i.test(y.color)).map((y) => [y.color.toLowerCase(), y])).values()];

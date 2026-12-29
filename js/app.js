@@ -959,7 +959,7 @@ function panel() {
 // Ready-made color sets shown on the garment itself, and the ones you kept.
 async function ideasPanel(body) {
   const run = (ui.run = (ui.run || 0) + 1), L = await import('./lab.js'), S = onShot() ? null : (await import('./sweater.js')).Sweater; if (run !== ui.run || ui.mode !== 'ideas' || !body.isConnected) return;
-  const d = db.current, n = slots(), kept = (d.kept || []).filter((k) => k.length === n), now = worn().join(), list = [...kept.map((colors, i) => ({ name: 'Kept ' + (i + 1), colors, kept: 1 })), ...L.ideas(n, ui.page, db.yarn)];
+  const d = db.current, n = slots(), kept = (d.kept || []).filter((k) => k.length === n), now = worn().join(), list = [...kept.map((colors, i) => ({ name: 'Kept ' + (i + 1), colors, kept: 1 })), ...(onShot() ? L.steps(ui.seg.palette.filter((_, i) => !d.still?.includes(i)), ui.page) : []), ...L.ideas(n, ui.page, db.yarn)];
   const pic = (c) => (S ? S.picture(dress(structuredClone(d), c), 150) : L.thumb(ui.seg, dress(structuredClone(d), c).shot)), x = $('.ideas', body)?.scrollLeft || 0;
   body.innerHTML = `<div class="scroller ideas">${list.map((q, i) => `<button data-i="${i}" class="${q.colors.join() === now ? 'on' : ''} ${q.kept || q.own ? 'mine' : ''}"><img alt="" src="${EMPTY}"><span>${esc(q.name)}</span></button>`).join('')}<button data-more class="more">${I.mix}<span>More ideas</span></button></div>
     <div class="photo-pane"><button class="btn sm ghost" id="i-keep">${kept.some((k) => k.join() === now) ? 'Remove from kept' : 'Keep this one'}</button><button class="btn sm" id="i-share">Share</button></div>`;

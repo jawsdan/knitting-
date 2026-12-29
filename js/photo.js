@@ -315,8 +315,21 @@ function tones(seg) {
   // how much of each yarn a pixel holds, softened by one pixel so motifs do not get jagged edges
   const part = seg.means.map((_, k) => { const m = new Float32Array(N); for (let i = 0; i < N; i++) m[i] = inn[i] && seg.labels[i] === k ? 1 : 0; const b = K > 1 ? boxMean(m, W, H, 1) : m; return b; });
   const sum = K > 1 ? boxMean(inn, W, H, 1) : inn;
-  return { inn, low, det, mid, sl, sd, part, sum };
+  return { inn, low, det, mid, sl, sd, part, sum, count: st.map((s) => s[0]) };
 }
+// One channel of yarn color `t` in light `v` (0 = even light, below = shadow, above = highlight). `hi`: how much highlights show.
+const lit = (t, v, hi) => (v <= 0 ? t * Math.exp(v) : t + (255 - t) * (1 - Math.exp(-v)) * hi);
+const LIN = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
+const toLin = (c) => LIN[Math.max(0, Math.min(255, Math.round(c)))], fromLin = (v) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
+// Shadows between the stitches and highlights shift how a color looks. This finds the paint that, once knitted and lit
+// like the garment in the photo, comes out as exactly the color that was picked.
+function exact(T, seg, k, x) {
+  const at = ((T.pick ||= [])[k] ||= (() => { const o = [], n = seg.labels.length, step = Math.max(1, Math.floor((T.count[k] || 1) / 4000)); for (let i = 0, c = 0; i < n; i++) if (seg.labels[i] === k && seg.alpha[i] === 255 && c++ % step === 0) o.push(i); return o; })());
+  if (at.length < 20) return x.t; const vs = at.map((i) => light(T, i, x)) ; let t = x.t.slice();
+  for (let it = 0; it < 12; it++) { let off = 0; t = t.map((c, a) => { let s = 0; for (const v of vs) s += toLin(lit(c, v, x.hi)); const got = fromLin(s / vs.length), miss = x.t[a] - got; off = Math.max(off, Math.abs(miss)); return Math.max(0, Math.min(255, c + miss)); }); if (off < 0.6) break; }
+  return t;
+}
+const light = (T, i, x) => Math.max(-1, Math.min(0.5, (T.low[i] - x.mid) * x.gl + T.det[i] * x.gd));
 // A dark yarn shows strong contrast between stitches, a light one very little. So the contrast is scaled to suit the
 // new color; copying it straight across is what makes dark yarn look grey and blotchy when it turns cream.
 export function recolor(canvas, seg, colors) {
@@ -324,7 +337,7 @@ export function recolor(canvas, seg, colors) {
   const target = colors.map((c, i) => {
     if (!c || c.toLowerCase() === seg.palette[i]) return null;
     const t = rgb(c), L = lum(t) / 255, fit = (want, has) => Math.max(0.08, Math.min(1.25, want / has));
-    return { t, L, gl: fit(0.2 - 0.14 * L, T.sl[i]), gd: fit(0.25 - 0.15 * L, T.sd[i]), mid: T.mid[i] };
+    const x = { t, L, hi: 0.2 + 0.5 * L, gl: fit(0.2 - 0.14 * L, T.sl[i]), gd: fit(0.25 - 0.15 * L, T.sd[i]), mid: T.mid[i] }; x.t = exact(T, seg, i, x); return x;
   });
   if (target.every((t) => !t)) { canvas.getContext('2d').putImageData(out, 0, 0); return; }
   for (let i = 0, j = 0; i < seg.labels.length; i++, j += 4) {
@@ -333,8 +346,8 @@ export function recolor(canvas, seg, colors) {
     for (let k = 0; k < target.length; k++) {
       const p = T.part[k][i]; if (!p) continue; const x = target[k]; w += p;
       if (!x) { r += o[j] * p; g += o[j + 1] * p; b += o[j + 2] * p; continue; }
-      const v = Math.max(-1, Math.min(0.5, (T.low[i] - x.mid) * x.gl + T.det[i] * x.gd - 0.07 * x.L * x.L)), e = Math.exp(v), t = x.t;
-      if (v <= 0) { r += t[0] * e * p; g += t[1] * e * p; b += t[2] * e * p; } else { const f = 1 - 1 / e; r += (t[0] + (255 - t[0]) * f * 0.7) * p; g += (t[1] + (255 - t[1]) * f * 0.7) * p; b += (t[2] + (255 - t[2]) * f * 0.7) * p; }
+      const v = light(T, i, x), t = x.t;
+      r += lit(t[0], v, x.hi) * p; g += lit(t[1], v, x.hi) * p; b += lit(t[2], v, x.hi) * p;
     }
     if (!w) continue; const a = seg.alpha[i] / 255;
     o[j] += (r / w - o[j]) * a; o[j + 1] += (g / w - o[j + 1]) * a; o[j + 2] += (b / w - o[j + 2]) * a;
