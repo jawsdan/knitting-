@@ -1,6 +1,6 @@
 // Knit Nook: tabs, storage and screens. The color studio loads on demand.
 import { FEELS } from './feel.js';
-import { trace } from './stripes.js';
+import { trace, same } from './stripes.js';
 import { THEMES, setTheme } from './themes.js';
 import { GARMENTS } from './garments.js';
 import { CARE, CARE_ICON, careText, hasCare, strictest, careForFiber } from './care.js';
@@ -977,9 +977,9 @@ async function ideasPanel(body) {
 function fixPanel(body, list) {
   body.innerHTML = `<div class="scroller" role="tablist" aria-label="What to paint">${list.map((a) => `<button class="chip ${!ui.erase && a.id === ui.area ? 'on' : ''}" data-a="${a.id}"><i style="background:${esc(a.color)}"></i>${a.label}</button>`).join('')}${list.length < 8 ? '<button class="chip" data-new>+ New area</button>' : ''}<button class="chip ${ui.erase ? 'on' : ''}" data-er>Not the garment</button></div>
     <div class="photo-pane"><span class="sizes" role="radiogroup" aria-label="Brush size">${[1, 2, 3].map((n) => `<button role="radio" aria-checked="${ui.brush === n}" data-b="${n}" aria-label="${['Small', 'Medium', 'Large'][n - 1]}"><i style="width:${n * 8}px;height:${n * 8}px"></i></button>`).join('')}</span></div>
-    <div class="scroller" role="radiogroup" aria-label="How to paint">${[['edges', 'Follow edges'], ['light', 'Light stripe'], ['dark', 'Dark stripe'], ['free', 'Paint freely']].map(([k, n]) => `<button class="chip ${ui.tool === k ? 'on' : ''}" role="radio" aria-checked="${ui.tool === k}" data-tool="${k}">${n}</button>`).join('')}</div>
+    <div class="scroller" role="radiogroup" aria-label="How to paint">${[['edges', 'Follow edges'], ['same', 'Same color'], ['light', 'Light stripe'], ['dark', 'Dark stripe'], ['free', 'Paint freely']].map(([k, n]) => `<button class="chip ${ui.tool === k ? 'on' : ''}" role="radio" aria-checked="${ui.tool === k}" data-tool="${k}">${n}</button>`).join('')}</div>
     <div class="photo-pane"><button class="btn sm ghost" id="x-pick" aria-pressed="${!!ui.pick}">${ui.pick ? 'Now tap it' : 'Wrong garment?'}</button>${list.length > 1 ? '<button class="btn sm ghost" id="x-few">Fewer colors</button>' : ''}</div>
-    <p class="muted">${ui.tool === 'light' || ui.tool === 'dark' ? `Swipe along a stripe. Only stitches ${ui.tool === 'light' ? 'lighter' : 'darker'} than the yarn around them change.` : 'Pick an area, then paint on the photo. Pinch to zoom in.'}</p>`;
+    <p class="muted">${ui.tool === 'light' || ui.tool === 'dark' ? `Swipe along a stripe. Only stitches ${ui.tool === 'light' ? 'lighter' : 'darker'} than the yarn around them change.` : ui.tool === 'same' ? 'Swipe over stitches of one color. Only stitches like the ones under your finger change.' : 'Pick an area, then paint on the photo. Pinch to zoom in.'}</p>`;
   $('#x-pick').onclick = () => { ui.pick = !ui.pick; panel(); if (ui.pick) toast('Tap the garment you want to color'); };
   if ($('#x-few')) $('#x-few').onclick = async () => { const L = await import('./lab.js'); snap(true); const d = db.current, [, gone] = L.fewer(ui.seg); d.shot.splice(gone, 1); if (d.still) d.still = d.still.filter((k) => k !== gone).map((k) => (k > gone ? k - 1 : k)); if (d.pattern?.kind === 'photo') d.pattern = null; if (!ui.seg.palette[Number(ui.area.slice(1))]) ui.area = 'p0'; save(); keepShot(); refresh(); studio?.build(); panel(); toast('The two most alike are now one color'); };
   $$('[data-a]', body).forEach((b) => (b.onclick = () => { ui.area = b.dataset.a; ui.erase = false; panel(); }));
@@ -1050,7 +1050,7 @@ function showPhoto() {
   const pts = new Map(); let act = null, last = null, stay = false, moved = false, pinch = null;
   const spot = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * cv.width, (e.clientY - r.top) / r.height * cv.height, cv.width / r.width]; };
   let trail = [];
-  const striping = () => (ui.tool === 'light' || ui.tool === 'dark');
+  const striping = () => (ui.tool === 'same' || ui.tool === 'light' || ui.tool === 'dark');
   const paint = (e) => {
     const [x, y, k] = spot(e), r = [9, 18, 34][ui.brush - 1] * k, to = ui.erase ? 255 : Number(ui.area.slice(1)), from = last || [x, y], n = Math.max(1, Math.ceil(Math.hypot(x - from[0], y - from[1]) / (r * 0.6)));
     if (striping()) { // only mark the way now; the stripe is found when the finger lifts
@@ -1075,7 +1075,7 @@ function showPhoto() {
   };
   box.onpointerup = box.onpointercancel = (e) => {
     if (!pts.delete(e.pointerId)) return; const was = act; if (pts.size) return; act = null;
-    if (was === 'paint') { if (!last) { if (e.type === 'pointercancel') return; snap(true); paint(e); } last = null; if (trail.length) { const path = trail; trail = []; if (path.length < 3 || !trace(ui.seg, path, path.r, ui.erase ? 255 : Number(ui.area.slice(1)), ui.tool === 'dark')) toast('Swipe along a stripe to pick it out'); } L.touched(ui.seg, ui.erase ? undefined : fresh()); save(); keepShot(); paintPhoto(); $('#st-undo').disabled = false; return; }
+    if (was === 'paint') { if (!last) { if (e.type === 'pointercancel') return; snap(true); paint(e); } last = null; if (trail.length) { const path = trail; trail = []; if (path.length < 3 || !(ui.tool === 'same' ? same : trace)(ui.seg, path, path.r, ui.erase ? 255 : Number(ui.area.slice(1)), ui.tool === 'dark')) toast('Swipe along a stripe to pick it out'); } L.touched(ui.seg, ui.erase ? undefined : fresh()); save(); keepShot(); paintPhoto(); $('#st-undo').disabled = false; return; }
     if (was === 'pick' && !moved && e.type !== 'pointercancel') { const [x, y] = spot(e); ui.pick = false; if (x < 0 || y < 0 || x > cv.width || y > cv.height) { panel(); return; } if (ui.seg) cv.getContext('2d').putImageData(ui.seg.orig, 0, 0); ui.undo = []; $('.photo').classList.add('busy'); setTimeout(() => readPhoto(cv, x / cv.width, y / cv.height), 60); return; }
     if (was !== 'tap' || moved || e.type === 'pointercancel' || !ui.seg) return;
     const [x, y] = spot(e), i = Math.round(y) * cv.width + Math.round(x), k = x >= 0 && y >= 0 && x < cv.width && y < cv.height && ui.seg.alpha[i] === 255 ? ui.seg.labels[i] : 255;

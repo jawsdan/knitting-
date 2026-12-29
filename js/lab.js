@@ -71,7 +71,7 @@ export function shares(seg) {
 }
 // After the areas changed: forget what was worked out from them, and read the real color of area `k`.
 export function touched(seg, k) {
-  seg.tone = seg.share = seg.small = seg.relief = null; if (k === undefined || k >= seg.means.length) return;
+  seg.tone = seg.share = seg.small = seg.relief = seg.hue = null; if (k === undefined || k >= seg.means.length) return;
   const s = [0, 0, 0], d = seg.orig.data; let n = 0; for (let i = 0; i < seg.labels.length; i++) if (seg.labels[i] === k && seg.alpha[i] === 255) { for (let a = 0; a < 3; a++) s[a] += d[i * 4 + a]; n++; }
   if (n) { seg.means[k] = s.map((v) => v / n); seg.palette[k] = '#' + seg.means[k].map((v) => Math.round(v).toString(16).padStart(2, '0')).join(''); }
 }
