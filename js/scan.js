@@ -1,5 +1,7 @@
 // Barcode scanner and label reader. Both run on the phone; no photo leaves it. The libraries load on first use.
-import { parseLabel } from './label.js';
+import { parseLabel, makerOf, bare } from './label.js';
+import { flatten } from './flatten.js';
+import { careSymbols } from './symbols.js';
 const at = (f) => new URL('../vendor/scan/' + f, import.meta.url).href;
 
 let reader;
@@ -36,7 +38,6 @@ export async function startCamera(video, found) {
 let worker;
 const ocr = () => (worker ||= import('../vendor/scan/tesseract.esm.min.js').then(async (T) => {
   const w = await (T.createWorker || T.default.createWorker)('eng', 1, { workerPath: at('worker.min.js'), corePath: at('tesseract-core-simd-lstm.wasm.js'), langPath: at('').replace(/\/$/, ''), workerBlobURL: false, cacheMethod: 'none' });
-  await w.setParameters({ tessedit_pageseg_mode: '3', user_defined_dpi: '200' });
   return w;
 }).catch((e) => { worker = null; throw e; }));
 
@@ -47,19 +48,47 @@ function picture(img, max, turn) {
   return c;
 }
 
-// Reads a photo of a label: { barcode, name, brand, meters, … }. Turns the photo when the text is sideways.
+// mode 3 finds blocks of text, 11 finds scattered words
+async function read(w, canvas, mode, note) {
+  await w.setParameters({ tessedit_pageseg_mode: mode, user_defined_dpi: '200', tessedit_char_whitelist: '' });
+  const { data } = await w.recognize(canvas, {}, { blocks: true, text: false });
+  const lines = (data.blocks || []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines)).map((l) => l.words.filter((q) => q.confidence > 28)).filter((q) => q.length)
+    .map((q) => ({ text: q.map((x) => x.text).join(' '), size: q.reduce((s, x) => s + (x.bbox.y1 - x.bbox.y0), 0) / q.length, conf: q.reduce((s, x) => s + x.confidence, 0) / q.length, words: q.map((x) => ({ text: x.text, x: x.bbox.x0, y: x.bbox.y0, w: x.bbox.x1 - x.bbox.x0, h: x.bbox.y1 - x.bbox.y0 })) }));
+  const r = parseLabel(lines);
+  return r;
+}
+const count = (r) => Object.keys(r).filter((k) => !['name', 'sure', 'weight', 'whole', 'maybe'].includes(k)).length;
+
+// Reads a photo of a label: { barcode, name, brand, meters, … }. Works out which way the text runs.
 export async function readLabel(img) {
   const plain = picture(img, 1800, 0), px = plain.getContext('2d').getImageData(0, 0, plain.width, plain.height);
-  const code = await decode(px).catch(() => ''), w = await ocr(); let best = {}, score = -1;
-  for (const turn of [0, 90, 270]) {
-    const { data } = await w.recognize(picture(img, 1800, turn), {}, { blocks: true, text: false });
-    const lines = (data.blocks || []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines)).map((l) => ({ words: l.words.filter((q) => q.confidence > 28), l })).filter((q) => q.words.length)
-      .map(({ words, l }) => ({ text: words.map((q) => q.text).join(' '), size: words.reduce((s, q) => s + (q.bbox.y1 - q.bbox.y0), 0) / words.length, y: l.bbox.y0 }));
-    const r = parseLabel(lines), n = Object.keys(r).filter((k) => k !== 'name').length;
-    if (n > score) { score = n; best = r; }
-    if (n >= 3) break;
+  const code = await decode(px).catch(() => ''), w = await ocr(), flat = flatten(img), page = (turn, letter) => (flat ? flat.page(turn, letter) : picture(img, 1800, turn));
+  let up = 0, first = {};
+  for (const turn of [0, 90, 270, 180]) { const r = await read(w, page(turn, 18), '3', turn); if (count(r) > count(first)) { first = r; up = turn; } if (count(first) >= 3) break; }
+  const all = [first, await read(w, page(up, 30), '11', up + ' large')];
+  const missing = () => !all.some((r) => r.lot) || !all.some((r) => r.shade);
+  if (missing()) all.push(await read(w, page(up, 22), '11', up + ' again'));
+  // the color and lot number are often printed across the rest
+  if (!all.some((r) => r.lot || r.shade)) for (const turn of [90, 270]) { for (const size of [30, 20]) { const { lot, shade } = await read(w, page((up + turn) % 360, size), '11', up + turn + ' across'); if (lot || shade) all.push({ lot, shade }); if (!missing()) break; } if (all.some((r) => r.lot || r.shade)) break; }
+  const best = {}, names = all.filter((r) => r.name).map((r) => ({ ...r, sure: r.sure * all.filter((o) => o.name === r.name).length })).sort((a, b) => b.sure - a.sure);
+  for (const r of all) for (const k in r) if (best[k] === undefined && r[k] !== undefined) best[k] = r[k];
+  const maker = bare(all.find((r) => r.brand && !r.maybe)?.brand || ''), name = names.find((r) => !maker.includes(bare(r.name)));
+  delete best.name; if (name) best.name = name.name; 
+  const fib = all.find((r) => r.whole), sureBrand = all.find((r) => r.brand && !r.maybe), agreed = (k) => { const v = all.map((r) => r[k]).filter(Boolean), n = (x) => v.filter((y) => y === x).length; return v.sort((a, b) => n(b) - n(a) || b.length - a.length)[0]; }; // what most readings say, else the longest
+  if (fib) best.fiber = fib.fiber; if (sureBrand) best.brand = sureBrand.brand; for (const k of ['lot', 'shade']) if (agreed(k)) best[k] = agreed(k);
+  for (const k of ['sure', 'whole', 'maybe']) delete best[k];
+  const care = Object.assign({}, ...all.map((r) => r.care || {}));
+  if (flat) {
+    const c = flat.page(up, 45), digits = async (b) => {
+      const o = document.createElement('canvas'), k = 90 / b.h; o.width = b.w * k + 60; o.height = 150; const x = o.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, o.width, o.height); x.drawImage(c, b.x, b.y, b.w, b.h, 30, 30, b.w * k, 90);
+      await w.setParameters({ tessedit_pageseg_mode: '11', tessedit_char_whitelist: '0123456789' }); const { data } = await w.recognize(o);
+      return Number(data.text.match(/[3-9]0/)?.[0]) || 0;
+    };
+    const s = await careSymbols(c, flat.size * flat.scale(45), digits).catch(() => null);
+    if (s) { for (const k in s) care[k] ||= s[k]; }
   }
-  if (score < 1) best = {}; // only noise
-  if (code) best.barcode = normalCode(code);
+  if (Object.keys(care).length) best.care = care;
+  if (count(best) < 1) return code ? { barcode: normalCode(code), ...(makerOf(code) && { brand: makerOf(code) }) } : {}; // only noise
+  if (code) { best.barcode = normalCode(code); if (makerOf(best.barcode)) best.brand = makerOf(best.barcode); }
   return best;
 }

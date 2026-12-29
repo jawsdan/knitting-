@@ -1,4 +1,5 @@
 // Knit Nook: tabs, storage and screens. The color studio loads on demand.
+import { THEMES, setTheme } from './themes.js';
 import { GARMENTS } from './garments.js';
 import { CARE, CARE_ICON, careText, hasCare, strictest, careForFiber } from './care.js';
 
@@ -18,6 +19,7 @@ const DEFAULT_DESIGN = () => ({
 
 let db = { name: '', projects: [], yarn: [], mats: [], tools: [], patterns: [], designs: [], codes: {}, current: DEFAULT_DESIGN() };
 try { db = { ...db, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* start fresh */ }
+setTheme(db.theme);
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { toast('Storage is full. Delete a saved design to make room.'); } };
 
 const CRAFTS = ['Knitting', 'Crochet', 'Sewing', 'Felting', 'Other'];
@@ -380,20 +382,20 @@ function reopen(p) { // materials go back, so they are never deducted twice
   p.status = 'In progress'; delete p.doneAt; save(); render(); toast('Project reopened. The materials are back in your stash.');
 }
 async function summary(p) {
-  const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const css = getComputedStyle(document.documentElement), tint = (v) => css.getPropertyValue(v).trim(), W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d'); await Promise.all([document.fonts.load('600 60px Fredoka'), document.fonts.load('700 32px Nunito')]).catch(() => {});
-  x.fillStyle = '#68b9ad'; x.fillRect(0, 0, W, H); x.fillStyle = '#fffaf0'; x.beginPath(); x.roundRect(40, 40, W - 80, H - 80, 64); x.fill();
+  x.fillStyle = tint('--moss'); x.fillRect(0, 0, W, H); x.fillStyle = tint('--card'); x.beginPath(); x.roundRect(40, 40, W - 80, H - 80, 64); x.fill();
   let img = null; try { const last = p.photos.at(-1); if (last) img = await loadImage(await fileGet(last)); } catch { /* no photo */ }
   x.save(); x.beginPath(); x.roundRect(72, 72, W - 144, 748, 44); x.clip();
   if (img) { const s = Math.max((W - 120) / img.width, 760 / img.height), w = img.width * s, h = img.height * s; x.drawImage(img, W / 2 - w / 2, 440 - h / 2, w, h); }
-  else { x.fillStyle = '#c8e9da'; x.fillRect(60, 60, W - 120, 760); x.drawImage(await loadImage('data:image/svg+xml,' + encodeURIComponent(I.yarn.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="420"'))), W / 2 - 210, 230, 420, 420); }
+  else { x.fillStyle = tint('--green-soft'); x.fillRect(60, 60, W - 120, 760); x.drawImage(await loadImage('data:image/svg+xml,' + encodeURIComponent(I.yarn.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="420"'))), W / 2 - 210, 230, 420, 420); }
   x.restore();
-  x.fillStyle = '#513126'; x.textAlign = 'center';
+  x.fillStyle = tint('--ink'); x.textAlign = 'center';
   let fs = 70; do { x.font = `600 ${fs}px Fredoka, sans-serif`; fs -= 4; } while (x.measureText(p.name).width > W - 140 && fs > 26);
   x.fillText(p.name, W / 2, 930);
   const total = p.counters.reduce((s, k) => s + k.n, 0), used = p.uses.filter((u) => u.taken).map((u) => `${fmt(u.taken)} ${u.t === 'yarn' ? META.yarn.unit(u, u.taken) : stashItem(u)?.unit || ''} ${u.name}`);
   const stats = [[hours(spent(p)), 'spent'], [String(total), (`${UNIT[p.craft].toLowerCase()}s`)], [new Date(p.doneAt || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }), 'finished']];
-  stats.forEach(([a, b], i) => { const cx = W / 2 + (i - 1) * 310; x.font = '600 46px Fredoka, sans-serif'; x.fillStyle = '#513126'; x.fillText(a, cx, 1040); x.font = '700 32px Nunito, sans-serif'; x.fillStyle = '#2f7a66'; x.fillText(b, cx, 1088); });
+  stats.forEach(([a, b], i) => { const cx = W / 2 + (i - 1) * 310; x.font = '600 46px Fredoka, sans-serif'; x.fillStyle = tint('--ink'); x.fillText(a, cx, 1040); x.font = '700 32px Nunito, sans-serif'; x.fillStyle = tint('--green'); x.fillText(b, cx, 1088); });
   x.font = '700 32px Nunito, sans-serif'; used.slice(0, 3).forEach((t, i) => x.fillText(t.length > 55 ? t.slice(0, 54) + '…' : t, W / 2, 1170 + i * 46));
   sheet(`<h2>Summary</h2><img class="sum" src="${c.toDataURL('image/jpeg', 0.85)}" alt="Summary of ${esc(p.name)}"><button class="btn block" id="share">Share or save the image</button>`, (el) => { $('#share', el).onclick = () => shareCanvas(c, 'summary.jpg'); });
 }
@@ -657,9 +659,11 @@ function chooseBackup(file) {
 function settings() {
   sheet(`<h2>Settings</h2><form class="stack"><label class="field">Your name<input id="f-name" name="name" value="${esc(db.name)}" placeholder="What should I call you?" autocomplete="given-name"></label>
     <button class="btn block">Save</button></form>
+    <h3>Theme</h3><div class="themes">${THEMES.map(([id, name]) => `<button type="button" data-swatch="${id}" aria-pressed="${id === (document.documentElement.dataset.theme || 'beige')}"><span><i style="background:var(--moss)"></i><i style="background:var(--hero)"></i><i style="background:var(--green)"></i></span>${name}</button>`).join('')}</div>
     <h3>Backup</h3><p class="muted">Everything is stored on this phone only. Save a backup file now and then, for example to your cloud storage. ${db.backupAt ? `Last one: ${new Date(db.backupAt).toLocaleDateString('en-GB')}.` : 'You have not made one yet.'}</p>
     <button class="btn sm block" id="b-save">Save a backup</button><label class="btn sm ghost block" for="b-file" role="button">Restore a backup</label><input type="file" id="b-file" accept="application/json,.json" hidden>
     <p class="muted" style="text-align:center">To install: open the share menu and choose <b>Add to Home Screen</b>.</p>`, (el, close) => {
+    $$('[data-swatch]', el).forEach((b) => (b.onclick = () => { db.theme = b.dataset.swatch; save(); setTheme(db.theme); $$('[data-swatch]', el).forEach((o) => o.setAttribute('aria-pressed', o === b)); }));
     $('#b-save', el).onclick = () => saveBackup().catch(() => toast('The backup could not be made'));
     $('#b-file', el).onchange = (e) => { const f = e.target.files[0]; if (f) chooseBackup(f); };
     $('form', el).addEventListener('submit', (e) => { e.preventDefault(); db.name = $('#f-name', el).value.trim(); save(); close(); render(); });

@@ -1,7 +1,7 @@
 // Washing advice. Every list goes from the most robust to the most careful, so the strictest advice is the last one.
 export const CARE = {
   wash: ['Washing', [['w60', 'Machine wash, up to 60°'], ['w40', 'Machine wash, up to 40°'], ['w30', 'Machine wash, up to 30°'], ['wool', 'Wool or gentle cycle, up to 30°'], ['hand', 'Hand wash, up to 30°'], ['no', 'Do not wash']]],
-  dry: ['Drying', [['tumble', 'Tumble dry on low'], ['line', 'Hang to dry, no tumble dryer'], ['flat', 'Dry flat, no tumble dryer']]],
+  dry: ['Drying', [['tumble', 'Tumble dry on low'], ['line', 'Air dry, no tumble dryer'], ['flat', 'Dry flat, no tumble dryer']]],
   iron: ['Ironing', [['high', 'Hot iron'], ['mid', 'Medium iron'], ['low', 'Cool iron or light steam'], ['no', 'Do not iron']]],
   bleach: ['Bleach', [['yes', 'Bleach is fine'], ['no', 'Do not bleach']]],
   clean: ['Dry cleaning', [['yes', 'Can be dry cleaned'], ['no', 'Do not dry clean']]],
