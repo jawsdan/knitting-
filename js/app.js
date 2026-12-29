@@ -1,4 +1,6 @@
 // Knit Nook: tabs, storage and screens. The color studio loads on demand.
+import { GARMENTS } from './garments.js';
+
 const KEY = 'knitnook.v1';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -8,6 +10,7 @@ const round = (n) => Math.round(n * 100) / 100;
 const fmt = (n) => String(round(Number(n) || 0));
 
 const DEFAULT_DESIGN = () => ({
+  garment: 'classic', yarns: {},
   fit: 'regular', length: 'regular', neck: 'crew', pattern: null,
   zones: { body: '#f3e6cf', sleeves: '#f3e6cf', collar: '#f3e6cf', cuffs: '#f3e6cf', hem: '#f3e6cf' },
 });
@@ -169,7 +172,7 @@ const META = {
 const STASH_FIELDS = {
   yarn: [
     { key: 'name', label: 'Name', ph: 'Soft merino', req: true }, { key: 'brand', label: 'Brand', ph: 'Who makes it?' },
-    { key: 'color', label: 'Color', type: 'color', def: '#93ab6b', half: true }, { key: 'skeins', label: 'Skeins', type: 'number', def: 1, half: true },
+    { key: 'color', label: 'Color', type: 'color', def: '#68b9ad', half: true }, { key: 'skeins', label: 'Skeins', type: 'number', def: 1, half: true },
     { key: 'weight', label: 'Weight', type: 'select', options: WEIGHTS, def: 'DK', half: true }, { key: 'meters', label: 'Meters per skein', type: 'number', half: true },
   ],
   mats: [
@@ -297,18 +300,18 @@ function reopen(p) { // materials go back, so they are never deducted twice
 async function summary(p) {
   const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d'); await Promise.all([document.fonts.load('600 60px Fredoka'), document.fonts.load('700 32px Nunito')]).catch(() => {});
-  x.fillStyle = '#dfe8c6'; x.fillRect(0, 0, W, H); x.fillStyle = '#fffaf0'; x.beginPath(); x.roundRect(40, 40, W - 80, H - 80, 64); x.fill();
+  x.fillStyle = '#68b9ad'; x.fillRect(0, 0, W, H); x.fillStyle = '#fffaf0'; x.beginPath(); x.roundRect(40, 40, W - 80, H - 80, 64); x.fill();
   let img = null; try { const last = p.photos.at(-1); if (last) img = await loadImage(await fileGet(last)); } catch { /* no photo */ }
   x.save(); x.beginPath(); x.roundRect(72, 72, W - 144, 748, 44); x.clip();
   if (img) { const s = Math.max((W - 120) / img.width, 760 / img.height), w = img.width * s, h = img.height * s; x.drawImage(img, W / 2 - w / 2, 440 - h / 2, w, h); }
-  else { x.fillStyle = '#c6d4a3'; x.fillRect(60, 60, W - 120, 760); x.drawImage(await loadImage('data:image/svg+xml,' + encodeURIComponent(I.yarn.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="420"'))), W / 2 - 210, 230, 420, 420); }
+  else { x.fillStyle = '#d9e3c0'; x.fillRect(60, 60, W - 120, 760); x.drawImage(await loadImage('data:image/svg+xml,' + encodeURIComponent(I.yarn.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="420"'))), W / 2 - 210, 230, 420, 420); }
   x.restore();
-  x.fillStyle = '#4b3626'; x.textAlign = 'center';
+  x.fillStyle = '#513126'; x.textAlign = 'center';
   let fs = 70; do { x.font = `600 ${fs}px Fredoka, sans-serif`; fs -= 4; } while (x.measureText(p.name).width > W - 140 && fs > 26);
   x.fillText(p.name, W / 2, 930);
   const total = p.counters.reduce((s, k) => s + k.n, 0), used = p.uses.filter((u) => u.taken).map((u) => `${fmt(u.taken)} ${u.t === 'yarn' ? 'skeins' : stashItem(u)?.unit || ''} ${u.name}`);
   const stats = [[hours(spent(p)), 'spent'], [String(total), (`${UNIT[p.craft].toLowerCase()}s`)], [new Date(p.doneAt || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }), 'finished']];
-  stats.forEach(([a, b], i) => { const cx = W / 2 + (i - 1) * 310; x.font = '600 46px Fredoka, sans-serif'; x.fillStyle = '#4b3626'; x.fillText(a, cx, 1040); x.font = '700 32px Nunito, sans-serif'; x.fillStyle = '#5a6e3c'; x.fillText(b, cx, 1088); });
+  stats.forEach(([a, b], i) => { const cx = W / 2 + (i - 1) * 310; x.font = '600 46px Fredoka, sans-serif'; x.fillStyle = '#513126'; x.fillText(a, cx, 1040); x.font = '700 32px Nunito, sans-serif'; x.fillStyle = '#54702f'; x.fillText(b, cx, 1088); });
   x.font = '700 32px Nunito, sans-serif'; used.slice(0, 3).forEach((t, i) => x.fillText(t.length > 55 ? t.slice(0, 54) + '…' : t, W / 2, 1170 + i * 46));
   sheet(`<h2>Summary</h2><img class="sum" src="${c.toDataURL('image/jpeg', 0.85)}" alt="Summary of ${esc(p.name)}"><button class="btn block" id="share">Share or save the image</button>`, (el) => { $('#share', el).onclick = () => shareCanvas(c, 'summary.jpg'); });
 }
@@ -617,11 +620,14 @@ function openDesign(d) {
 }
 
 /* ---------- studio ---------- */
-const SWATCHES = ['#f3e6cf', '#e8d5b5', '#f2c94c', '#f2994a', '#f4511e', '#d7263d', '#6b1d22', '#f3a6b8', '#b06ab3', '#5b3f8c', '#7f9fe0', '#2f5aa8', '#1d2f55', '#7ecbc0', '#2e8b6f', '#93ab6b', '#5a6e3c', '#8a6a4f', '#4a3528', '#9aa0a6', '#2b2b2e'];
+const SWATCHES = ['#f3e6cf', '#e8d5b5', '#f2c94c', '#f2994a', '#f4511e', '#d7263d', '#6b1d22', '#f3a6b8', '#b06ab3', '#5b3f8c', '#7f9fe0', '#2f5aa8', '#1d2f55', '#68b9ad', '#2e8b6f', '#93ab6b', '#5a6e3c', '#8a6a4f', '#513126', '#9aa0a6', '#2b2b2e'];
 const ZONE_LABEL = { body: 'Body', sleeves: 'Sleeves', collar: 'Collar', cuffs: 'Cuffs', hem: 'Hem' };
 
+const template = () => GARMENTS[db.current.garment]?.yarns && GARMENTS[db.current.garment];
+const yarnsOf = () => { const d = db.current; d.yarns ||= {}; return (d.yarns[d.garment] ||= [...template().colors]); };
 function areas() {
-  const d = db.current;
+  const d = db.current, t = template();
+  if (t) return yarnsOf().map((c, i) => ({ id: 'c' + i, label: t.yarns[i], color: c }));
   const ribs = ['collar', 'cuffs', 'hem'].map((z) => ({ id: z, label: ZONE_LABEL[z], color: d.zones[z] }));
   if (!d.pattern) return [{ id: 'body', label: 'Body', color: d.zones.body }, { id: 'sleeves', label: 'Sleeves', color: d.zones.sleeves }, ...ribs];
   const word = d.pattern.kind === 'photo' ? 'Color ' : 'Stripe ';
@@ -637,7 +643,8 @@ function paintPhoto() {
 const refresh = () => { studio?.applyColors(); paintPhoto(); };
 function putColor(hex) {
   const d = db.current;
-  if (ui.area === 'all') { for (const z in d.zones) d.zones[z] = hex; d.pattern = null; }
+  if (template()) yarnsOf()[Number(ui.area.slice(1))] = hex;
+  else if (ui.area === 'all') { for (const z in d.zones) d.zones[z] = hex; d.pattern = null; }
   else if (ui.area[0] === 'p' && d.pattern) d.pattern.palette[Number(ui.area.slice(1))] = hex;
   else d.zones[ui.area] = hex;
   refresh();
@@ -646,7 +653,7 @@ function setColor(hex) { putColor(hex); save(); panel(); }
 function setPattern(kind) {
   const d = db.current, R = 48;
   const base = d.pattern ? d.pattern.palette[0] : d.zones.body;
-  const second = d.pattern?.palette[1] || (base.toLowerCase() === '#f3e6cf' ? '#5a6e3c' : '#f3e6cf');
+  const second = d.pattern?.palette[1] || (base.toLowerCase() === '#f3e6cf' ? '#68b9ad' : '#f3e6cf');
   if (kind === 'solid') { d.zones.body = d.zones.sleeves = base; d.pattern = null; ui.area = 'body'; }
   else {
     const rows = Array.from({ length: R }, (_, i) => (kind === 'stripes' ? Math.floor(i / 4) % 2 : kind === 'wide' ? Math.floor(i / 9) % 2 : i < 19 ? 0 : 1));
@@ -658,7 +665,7 @@ function setPattern(kind) {
 function colorRows(list) {
   const cur = (list.find((a) => a.id === ui.area) || {}).color?.toLowerCase();
   return `<div class="scroller" role="tablist" aria-label="Area to color">
-      <button class="chip ${ui.area === 'all' ? 'on' : ''}" data-a="all">Whole sweater</button>
+      ${template() ? '' : `<button class="chip ${ui.area === 'all' ? 'on' : ''}" data-a="all">Whole sweater</button>`}
       ${list.map((a) => `<button class="chip ${a.id === ui.area ? 'on' : ''}" data-a="${a.id}"><i style="background:${esc(a.color)}"></i>${a.label}</button>`).join('')}</div>
     <div class="scroller"><label class="sw custom" title="Any color"><input type="color" id="st-custom" value="${esc(cur || '#7f9fe0')}" aria-label="Pick any color"></label>
       ${SWATCHES.map((c) => `<button class="sw ${c === cur ? 'on' : ''}" data-c="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}</div>`;
@@ -669,11 +676,12 @@ function bindColorRows(body) {
   const custom = $('#st-custom');
   custom.oninput = () => putColor(custom.value); // live, without rebuilding the panel (keeps the picker open)
   custom.onchange = () => { save(); panel(); };
-  $('.chip.on', body)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  $('#st-tabs .on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); $('.chip.on', body)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-const TABS = [['colors', 'Color'], ['pattern', 'Pattern'], ['fit', 'Fit'], ['length', 'Length'], ['neck', 'Neck']];
+const TABS = [['garment', 'Garment'], ['colors', 'Color'], ['pattern', 'Pattern'], ['fit', 'Fit'], ['length', 'Length'], ['neck', 'Neck']];
 const CHOICES = {
+  garment: Object.entries(GARMENTS).map(([k, g]) => [k, g.label]),
   pattern: [['solid', 'Solid'], ['stripes', 'Thin stripes'], ['wide', 'Wide stripes'], ['block', 'Color block']],
   fit: [['slim', 'Slim'], ['regular', 'Regular'], ['oversized', 'Oversized']],
   length: [['cropped', 'Cropped'], ['regular', 'Regular'], ['long', 'Long']],
@@ -681,11 +689,11 @@ const CHOICES = {
 };
 function panel() {
   const body = $('#st-body'); if (!body) return;
-  const d = db.current, list = areas(), onPhoto = !!(ui.onPhoto && ui.photo);
-  if (ui.area !== 'all' && !list.some((a) => a.id === ui.area)) ui.area = list[0].id;
-  if (onPhoto || !TABS.some(([k]) => k === ui.mode)) ui.mode = 'colors';
+  const d = db.current, tabs = TABS.filter(([k]) => (GARMENTS[d.garment] || GARMENTS.classic).tabs.includes(k)), list = areas(), onPhoto = !!(ui.onPhoto && ui.photo);
+  if ((ui.area !== 'all' || template()) && !list.some((a) => a.id === ui.area)) ui.area = list[0].id;
+  if (onPhoto || !tabs.some(([k]) => k === ui.mode)) ui.mode = 'colors';
   $('#stage').classList.toggle('photo-on', onPhoto);
-  $('#st-tabs').innerHTML = onPhoto ? '' : TABS.map(([k, l]) => `<button role="tab" aria-selected="${k === ui.mode}" class="${k === ui.mode ? 'on' : ''}" data-m="${k}">${l}</button>`).join('');
+  $('#st-tabs').innerHTML = onPhoto ? '' : tabs.map(([k, l]) => `<button role="tab" aria-selected="${k === ui.mode}" class="${k === ui.mode ? 'on' : ''}" data-m="${k}">${l}</button>`).join('');
   $$('#st-tabs button').forEach((b) => (b.onclick = () => { ui.mode = b.dataset.m; panel(); }));
   $('#st-view').innerHTML = I.camera + (onPhoto ? 'Show sweater' : 'Show from photo');
   $('#st-mix').hidden = onPhoto;
@@ -694,7 +702,7 @@ function panel() {
     bindColorRows(body);
     if (onPhoto) { $('#st-orig').onclick = () => applyPhoto(); $('#st-dl').onclick = savePhoto; }
   } else {
-    const key = ui.mode, cur = key === 'pattern' ? d.pattern?.kind || 'solid' : d[key];
+    const key = ui.mode, cur = key === 'pattern' ? d.pattern?.kind || 'solid' : d[key] || 'classic';
     body.innerHTML = `<div class="choices" role="radiogroup">${CHOICES[key].map(([k, l]) => `<button role="radio" aria-checked="${k === cur}" class="${k === cur ? 'on' : ''}" data-v="${k}">${l}<i>${k === cur ? I.check : ''}</i></button>`).join('')}</div>`;
     $$('[data-v]', body).forEach((b) => (b.onclick = () => {
       if (key === 'pattern') { setPattern(b.dataset.v); return; }
@@ -705,6 +713,7 @@ function panel() {
 // New random colors for every area, keeping the pattern and shape.
 function mixColors() {
   const d = db.current, pool = SWATCHES.slice().sort(() => Math.random() - 0.5);
+  if (template()) { d.yarns[d.garment] = yarnsOf().map((_, i) => pool[i]); save(); refresh(); panel(); return; }
   if (d.pattern) d.pattern.palette = d.pattern.palette.map((_, i) => pool[i % pool.length]);
   d.zones = { body: pool[0], sleeves: pool[0], collar: pool[d.pattern ? 0 : 1], cuffs: pool[d.pattern ? 0 : 1], hem: pool[d.pattern ? 0 : 1] };
   save(); refresh(); panel();
@@ -720,7 +729,7 @@ async function applyPhoto() {
   if (ui.seg) ui.photo.getContext('2d').putImageData(ui.seg.orig, 0, 0); // analyze the untouched photo
   const r = analyze(ui.photo);
   if (!r) { toast('Could not find the garment in this photo. Try one with a plain background.'); panel(); return; }
-  const d = db.current; d.zones = r.zones; d.pattern = r.pattern; ui.seg = r.seg;
+  const d = db.current; d.garment = 'classic'; d.zones = r.zones; d.pattern = r.pattern; ui.seg = r.seg; studio?.build();
   ui.area = r.pattern ? 'p0' : 'all';
   save(); refresh(); panel();
   toast(r.pattern ? `Found ${r.pattern.palette.length} colors. Tap one in the photo, then pick a new one.` : 'Pick a new color for the garment');
