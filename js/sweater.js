@@ -1,6 +1,7 @@
 // The color studio's garments: flat front views drawn on a 2D canvas, with knit texture and soft shading.
 import { PATTERN_ROWS, GRID_W } from './grid.js';
 import { GARMENTS } from './garments.js';
+import { KNITS } from './knits.js';
 
 const VW = 400, VH = 440, CX = 200;
 const FIT = { slim: 76, regular: 88, oversized: 104 };
@@ -26,7 +27,7 @@ function tile(rib, w, h) {
 export class Sweater {
   constructor(stage, design, onPick) {
     this.stage = stage; this.design = design; this.onPick = onPick;
-    this.canvas = document.createElement('canvas'); this.canvas.setAttribute('role', 'img'); this.canvas.setAttribute('aria-label', 'Your sweater. Tap a part to select it.');
+    this.canvas = document.createElement('canvas'); this.canvas.setAttribute('role', 'img'); this.canvas.setAttribute('aria-label', 'Your garment. Tap a part to select it.');
     stage.prepend(this.canvas);
     this.tap = (e) => { const r = this.canvas.getBoundingClientRect(), k = r.width / this.canvas.width; this.pick(((e.clientX - r.left) / k - this.ox) / this.s, ((e.clientY - r.top) / k - this.oy) / this.s); };
     this.canvas.addEventListener('click', this.tap);
@@ -34,11 +35,15 @@ export class Sweater {
     this.ro = new ResizeObserver(() => this.applyColors()); this.ro.observe(stage);
   }
 
-  build() {
-    const kind = this.design.garment;
-    if (kind === 'raglan') this.buildRaglan(); else if (kind === 'brioche') this.buildBrioche(); else this.buildClassic();
-    this.applyColors();
+  build() { this.shape(); this.applyColors(); }
+  shape() {
+    const kind = this.design.garment, k = KNITS[kind];
+    if (kind === 'raglan') this.buildRaglan(); else if (kind === 'brioche') this.buildBrioche();
+    else if (k?.box) { this.parts = {}; this.inside = null; this.g = k.box; }
+    else { this.buildClassic(k ? 'crew' : this.design.neck); if (k?.sleeveless) Object.assign(this.g, { half: this.g.W + 8, y1: this.g.hb + 6 }); }
   }
+  // A small picture of a design, without a stage.
+  static picture(design, size) { const s = Object.create(Sweater.prototype); s.design = design; s.shape(); return s.snapshot(size); }
 
   buildRaglan() {
     const B = { cropped: 268, regular: 312, long: 356 }[this.design.length] || 312, W = 92, top = 62, hb = B + 22, p = this.parts = {};
@@ -69,8 +74,8 @@ export class Sweater {
     this.g = { half: 122, y0: 20, y1: 372 };
   }
 
-  buildClassic() {
-    const d = this.design, W = FIT[d.fit] || FIT.regular, B = LEN[d.length] || LEN.regular, turtle = d.neck === 'turtle';
+  buildClassic(neck) {
+    const d = this.design, W = FIT[d.fit] || FIT.regular, B = LEN[d.length] || LEN.regular, turtle = neck === 'turtle';
     const nx = turtle ? 31 : 38, top = 58, dip = turtle ? 8 : 30, sx = W * 0.8, end = 318, hb = B + RIB.hem;
     const p = this.parts = {};
     const body = new Path2D();
@@ -122,6 +127,8 @@ export class Sweater {
     const fill = (id) => { x.fillStyle = this.color(id); x.fillRect(-VW, -VH, VW * 3, VH * 3); };
     // a knitted motif: one cell per stitch, repeated sideways, starting at (x0, y0)
     const chart = (rows, id, x0, y0, from, to, cw = 5, ch = 4.6) => { x.fillStyle = this.color(id); rows.forEach((line, r) => { for (let c = from; c < to; c++) if (line[((c % line.length) + line.length) % line.length] === 'X') x.fillRect(x0 + c * cw, y0 + r * ch, cw + 0.4, ch + 0.4); }); };
+    const extra = KNITS[this.design.garment];
+    if (extra) { extra.paint(x, { part, fill, chart, texture, shade, fold, knit, rib, flat, color: (id) => this.color(id) }, { ...this.g, inside: this.inside }, p); return; }
     if (this.design.garment === 'raglan') { this.paintRaglan(x, { part, fill, chart, texture, shade, fold, knit, rib, flat }); return; }
     if (this.design.garment === 'brioche') { this.paintBrioche(x, { part, fill, shade, flat }); return; }
     for (const m of [1, -1]) {

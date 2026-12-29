@@ -70,7 +70,7 @@ function sheet(html, mount) {
   root.innerHTML = `<div class="scrim"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`;
   const close = () => { root.innerHTML = ''; };
   $('.scrim', root).addEventListener('click', (e) => { if (e.target.classList.contains('scrim')) close(); });
-  mount?.($('.sheet', root), close);
+  mount?.($('.sheet', root), close); guard();
   return close;
 }
 // The first tap asks for confirmation, the second one acts.
@@ -217,13 +217,14 @@ const spent = (p) => (p.ms || 0) + (p.started ? Date.now() - p.started : 0);
 const clock = (ms) => { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600); return `${h}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 const hours = (ms) => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 const stopTimer = (p) => { if (p.started) { p.ms = spent(p); p.started = 0; } };
+const wake = (p) => { if (p.status === 'Planned') p.status = 'In progress'; }; // working on a planned project starts it
 function toggleTimer(p) {
-  if (p.started) stopTimer(p); else { db.projects.forEach(stopTimer); p.started = Date.now(); }
+  if (p.started) stopTimer(p); else { db.projects.forEach(stopTimer); p.started = Date.now(); wake(p); }
   save();
 }
 function count(p, c, d) {
   const to = Math.max(0, c.n + d); if (to === c.n) return;
-  p.log = [...(p.log || []).slice(-49), { c: c.id, n: c.n }]; c.n = to; save(); navigator.vibrate?.(8);
+  p.log = [...(p.log || []).slice(-49), { c: c.id, n: c.n }]; c.n = to; if (d > 0) wake(p); save(); navigator.vibrate?.(8);
   if (c.goal && to === c.goal && d > 0) toast(`${c.name}: you reached your goal of ${c.goal}!`);
 }
 function undo(p) {
@@ -246,7 +247,7 @@ function editProject(p, preset = {}) {
       { key: 'notes', label: 'Notes', type: 'textarea', ph: 'Gauge, size, changes…' },
     ],
     onSave: (o) => {
-      if (p) { Object.assign(p, o); toast('Saved'); return; }
+      if (p) { if (o.patternId !== (p.patternId || '')) delete p.guide; Object.assign(p, o); if (p.status === 'Planned') stopTimer(p); toast('Saved'); return; }
       const n = { id: uid(), at: Date.now(), ms: 0, uses: [], photos: [], log: [], ...preset, ...o, counters: [{ id: uid(), name: UNIT[o.craft], n: 0, goal: 0 }] };
       db.projects.push(n); go('projects', n.id); toast('Project added');
     },
@@ -262,7 +263,7 @@ function editCounter(p, c) {
       if (!c) p.counters.push({ id: uid(), ...o });
       else { if (o.n !== c.n) p.log = [...p.log.slice(-49), { c: c.id, n: c.n }]; Object.assign(c, o); }
     },
-    onDelete: c && p.counters.length > 1 ? () => { p.counters = p.counters.filter((x) => x !== c); } : null,
+    onDelete: c && p.counters.length > 1 ? () => { p.counters = p.counters.filter((x) => x !== c); p.log = p.log.filter((l) => l.c !== c.id); } : null,
   });
 }
 function addUse(p) {
@@ -320,12 +321,12 @@ function projectPage(p) {
   const pt = db.patterns.find((x) => x.id === p.patternId), done = p.status === 'Finished';
   view.innerHTML = `<div class="page">
     <div class="top"><button class="round" id="back" aria-label="Back">${I.back}</button>${statusPill(p.status)}<button class="round" id="edit" aria-label="Edit">${I.pen}</button></div>
-    <div><h1>${esc(p.name)}</h1><p class="sub">${esc([p.craft, p.needles, p.recipient && `for ${p.recipient}`, p.due && !done && `due ${new Date(p.due).toLocaleDateString('en-GB')}`].filter(Boolean).join(' · '))}</p></div>
+    <div><h1>${esc(p.name)}</h1><p class="sub">${esc([p.craft, p.needles, p.recipient && `for ${p.recipient}`, p.due && !done && `due ${new Date(p.due + 'T00:00').toLocaleDateString('en-GB')}`].filter(Boolean).join(' · '))}</p></div>
     ${done ? `<button class="btn block" id="sum">View summary</button>` : `<div class="card timer"><div><b id="clock">${clock(spent(p))}</b><span>time spent</span></div><button class="btn sm ${p.started ? 'ghost' : ''}" id="time">${p.started ? 'Pause' : 'Start timer'}</button></div>`}
     ${pt ? `<div class="card item"><span class="dot">${I.book}</span><button class="txt" id="pt"><b>${esc(pt.name)}</b><span>${p.guide ? `Step ${p.guide.step + 1}${p.guide.of ? ` of ${p.guide.of}` : ''}` : 'Pattern'}</span></button><button class="btn sm" id="guide">Follow</button></div>` : ''}
     <div class="head"><h2>Counters</h2><span class="row">${done ? '' : `<button class="btn sm ghost" id="undo">Undo</button><button class="btn sm" id="newc">New</button>`}</span></div>
     ${p.counters.map((c) => `<div class="card cnt"><button class="cnt-h" data-ce="${c.id}"><b>${esc(c.name)}</b><span>${c.goal ? `goal ${c.goal}` : 'edit'}</span></button>
-      <div class="counter"><button class="minus" data-c="${c.id}" data-d="-1" aria-label="${esc(c.name)} minus 1" ${done ? 'disabled' : ''}>−</button><b>${c.n}</b><button data-c="${c.id}" data-d="1" aria-label="${esc(c.name)} pluss 1" ${done ? 'disabled' : ''}>+</button></div>
+      <div class="counter"><button class="minus" data-c="${c.id}" data-d="-1" aria-label="${esc(c.name)} minus 1" ${done ? 'disabled' : ''}>−</button><b>${c.n}</b><button data-c="${c.id}" data-d="1" aria-label="${esc(c.name)} plus 1" ${done ? 'disabled' : ''}>+</button></div>
       ${c.goal ? `<div class="bar"><i style="width:${Math.min(100, (c.n / c.goal) * 100)}%"></i></div>` : ''}</div>`).join('')}
     <div class="head"><h2>Materials</h2>${done ? '' : '<button class="btn sm" id="use">From stash</button>'}</div>
     ${p.uses.length ? `<div class="list">${p.uses.map((u, i) => { const x = stashItem(u); return `<div class="card item"><span class="dot" style="background:${esc(x?.color || '#ccc')}"></span><span class="txt"><b>${esc(x?.name || u.name)}</b><span>${done ? 'used' : 'using'} ${fmt(done ? u.taken ?? u.n : u.n)} ${x ? esc(META[u.t].unit(x)) : ''}${x ? ` · ${fmt(x[META[u.t].amount])} in stash` : ' · removed from stash'}</span></span>${done ? '' : `<button class="x" data-ru="${i}" aria-label="Remove">${I.close}</button>`}</div>`; }).join('')}</div>` : `<p class="muted">${esc(p.yarn || 'Link yarn or fabric and it comes off your stash when you finish.')}</p>`}
@@ -357,7 +358,7 @@ async function openPdf(p, buf) {
   if (!buf) { toast('The PDF is not on this device'); return; }
   const el = document.createElement('div'); el.className = 'viewer';
   el.innerHTML = `<header><button class="round" data-x aria-label="Close">${I.close}</button><b>${esc(p.name || 'Pattern')}</b><span class="row"><button class="round" data-z="-1" aria-label="Zoom out">${I.minus}</button><button class="round" data-z="1" aria-label="Zoom in">${I.plus}</button></span></header><div class="pages"><p class="sub it">Opening the PDF…</p></div>`;
-  document.body.append(el);
+  document.body.append(el); guard();
   const box = $('.pages', el); let zoom = 1, handle = null;
   el.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -384,7 +385,7 @@ async function patternText(pt) {
 async function openGuide(pt, project) {
   const G = await import('./guide.js'), holder = project || pt;
   let text = ''; try { text = await patternText(pt); } catch { /* handled below */ }
-  const el = document.createElement('div'); el.className = 'viewer guide'; document.body.append(el);
+  const el = document.createElement('div'); el.className = 'viewer guide'; document.body.append(el); guard();
   const close = () => { el.remove(); render(); };
   const head = `<header><button class="round" data-x aria-label="Close">${I.close}</button><b>${esc(pt.name)}</b>${pt.pdf ? '<button class="btn sm" data-pdf>PDF</button>' : ''}</header>`;
   const paste = () => {
@@ -545,7 +546,7 @@ const screens = {
       ${top ? `<div class="head"><h2>${rest.length ? 'Also in progress' : 'Something new?'}</h2><button class="btn sm" id="add">New project</button></div>` : ''}
       ${rest.length ? `<div class="list">${rest.map((p) => `<div class="card item"><button class="item grow" data-p="${p.id}">${thumb(p, I.folder)}<span class="txt"><b>${esc(p.name)}</b><span>${sub(p)}</span></span></button><button class="plus1" data-row="${p.id}" aria-label="Add 1 to ${esc(p.name)}">+1</button></div>`).join('')}</div>` : ''}
       ${can.length ? `<h2>You can make these now</h2><div class="list">${can.slice(0, 3).map((p) => `<button class="card item" data-t="${p.id}">${thumb(p, I.book)}<span class="txt"><b>${esc(p.name)}</b><span>Your stash covers it</span></span></button>`).join('')}</div>` : ''}
-      <button class="card promo" data-go="studio"><span class="grow"><b>Try colors</b><span>See a sweater in new colors, or recolor one from your own photo.</span></span>${I.sweater}</button>
+      <button class="card promo" data-go="studio"><span class="grow"><b>Try colors</b><span>Sweaters, socks, hats and more in your own colors, or recolor a photo.</span></span>${I.sweater}</button>
       <div class="stats"><div><b>${db.projects.filter((p) => p.status === 'Finished').length}</b><span>finished</span></div><div><b>${fmt(skeins)}</b><span>skeins</span></div><div><b>${Math.round(db.projects.reduce((s, p) => s + spent(p), 0) / 3600000)}</b><span>hours</span></div></div>
     </div>`;
     $('#gear').onclick = settings; $('#add').onclick = () => editProject();
@@ -596,7 +597,7 @@ const screens = {
         : `<div class="card promo"><div class="grow"><h3>${db.patterns.length ? 'Nothing matches' : 'No patterns yet'}</h3><p>${f === 'can' ? 'Patterns show up here once you have entered meters of yarn or fabric and your stash covers them.' : 'Add a PDF and it becomes a step by step guide.'}</p><button class="btn sm" id="add2">New pattern</button></div></div>`}
       <div class="head"><h2>My designs</h2><button class="btn sm ghost" data-go="studio">Open studio</button></div>
       ${db.designs.length ? `<div class="grid2">${db.designs.slice().reverse().map((d) => `<button class="design" data-d="${d.id}"><img src="${d.thumb}" alt=""><b>${esc(d.name)}</b></button>`).join('')}</div>`
-        : '<p class="muted">Sweaters you save in the studio show up here.</p>'}
+        : '<p class="muted">Designs you save in the studio show up here.</p>'}
     </div>`;
     $('#add').onclick = () => editPattern(); if ($('#add2')) $('#add2').onclick = () => editPattern();
     $$('[data-f]').forEach((b) => (b.onclick = () => { ui.filter = b.dataset.f; const x = $('.scroller').scrollLeft; render(); $('.scroller').scrollLeft = x; }));
@@ -665,7 +666,7 @@ function setPattern(kind) {
 function colorRows(list) {
   const cur = (list.find((a) => a.id === ui.area) || {}).color?.toLowerCase();
   return `<div class="scroller" role="tablist" aria-label="Area to color">
-      ${template() ? '' : `<button class="chip ${ui.area === 'all' ? 'on' : ''}" data-a="all">Whole sweater</button>`}
+      ${template() ? '' : `<button class="chip ${ui.area === 'all' ? 'on' : ''}" data-a="all">Whole garment</button>`}
       ${list.map((a) => `<button class="chip ${a.id === ui.area ? 'on' : ''}" data-a="${a.id}"><i style="background:${esc(a.color)}"></i>${a.label}</button>`).join('')}</div>
     <div class="scroller"><label class="sw custom" title="Any color"><input type="color" id="st-custom" value="${esc(cur || '#7f9fe0')}" aria-label="Pick any color"></label>
       ${SWATCHES.map((c) => `<button class="sw ${c === cur ? 'on' : ''}" data-c="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}</div>`;
@@ -679,9 +680,9 @@ function bindColorRows(body) {
   $('#st-tabs .on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); $('.chip.on', body)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
+const EMPTY = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', pictures = {}; // garment pictures are drawn once, on first use
 const TABS = [['garment', 'Garment'], ['colors', 'Color'], ['pattern', 'Pattern'], ['fit', 'Fit'], ['length', 'Length'], ['neck', 'Neck']];
 const CHOICES = {
-  garment: Object.entries(GARMENTS).map(([k, g]) => [k, g.label]),
   pattern: [['solid', 'Solid'], ['stripes', 'Thin stripes'], ['wide', 'Wide stripes'], ['block', 'Color block']],
   fit: [['slim', 'Slim'], ['regular', 'Regular'], ['oversized', 'Oversized']],
   length: [['cropped', 'Cropped'], ['regular', 'Regular'], ['long', 'Long']],
@@ -695,12 +696,20 @@ function panel() {
   $('#stage').classList.toggle('photo-on', onPhoto);
   $('#st-tabs').innerHTML = onPhoto ? '' : tabs.map(([k, l]) => `<button role="tab" aria-selected="${k === ui.mode}" class="${k === ui.mode ? 'on' : ''}" data-m="${k}">${l}</button>`).join('');
   $$('#st-tabs button').forEach((b) => (b.onclick = () => { ui.mode = b.dataset.m; panel(); }));
-  $('#st-view').innerHTML = I.camera + (onPhoto ? 'Show sweater' : 'Show from photo');
+  $('#st-view').innerHTML = I.camera + (onPhoto ? 'Show drawing' : 'Show from photo');
   $('#st-mix').hidden = onPhoto;
   if (ui.mode === 'colors') {
     body.innerHTML = colorRows(list) + (onPhoto ? '<div class="photo-pane"><label class="btn sm ghost" for="st-file">New photo</label><button class="btn sm ghost" id="st-orig">Reset</button><button class="btn sm" id="st-dl">Save photo</button></div>' : '');
     bindColorRows(body);
     if (onPhoto) { $('#st-orig').onclick = () => applyPhoto(); $('#st-dl').onclick = savePhoto; }
+  } else if (ui.mode === 'garment') {
+    const cur = d.garment || 'classic';
+    body.innerHTML = `<div class="scroller garments" role="radiogroup" aria-label="Garment">${Object.entries(GARMENTS).map(([k, g]) => `<button role="radio" aria-checked="${k === cur}" class="${k === cur ? 'on' : ''}" data-v="${k}"><img alt="" src="${pictures[k] || EMPTY}">${esc(g.label)}</button>`).join('')}</div>`;
+    $('.on', body)?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    $$('[data-v]', body).forEach((b) => (b.onclick = () => { d.garment = b.dataset.v; save(); studio?.build(); const x = $('.garments').scrollLeft; panel(); $('.garments').scrollLeft = x; }));
+    if (!pictures.classic) import('./sweater.js').then(({ Sweater }) => {
+      for (const k in GARMENTS) { pictures[k] = Sweater.picture({ ...DEFAULT_DESIGN(), garment: k }, 144); const i = $(`.garments [data-v=${k}] img`); if (i) i.src = pictures[k]; }
+    });
   } else {
     const key = ui.mode, cur = key === 'pattern' ? d.pattern?.kind || 'solid' : d[key] || 'classic';
     body.innerHTML = `<div class="choices" role="radiogroup">${CHOICES[key].map(([k, l]) => `<button role="radio" aria-checked="${k === cur}" class="${k === cur ? 'on' : ''}" data-v="${k}">${l}<i>${k === cur ? I.check : ''}</i></button>`).join('')}</div>`;
@@ -766,14 +775,14 @@ function renderStudio() {
   $('#st-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) usePhoto(f); };
   $('#st-view').onclick = () => { if (!ui.photo) { $('#st-file').click(); return; } ui.onPhoto = !ui.onPhoto; showPhoto(); panel(); };
   $('#st-mix').onclick = mixColors;
-  $('#st-reset').onclick = () => { db.current = DEFAULT_DESIGN(); ui.photo = null; ui.seg = null; ui.onPhoto = false; ui.area = 'body'; save(); showPhoto(); if (studio) { studio.design = db.current; studio.build(); } panel(); toast('Started a fresh sweater'); };
+  $('#st-reset').onclick = () => { db.current = DEFAULT_DESIGN(); ui.photo = null; ui.seg = null; ui.onPhoto = false; ui.area = 'body'; save(); showPhoto(); if (studio) { studio.design = db.current; studio.build(); } panel(); toast('Started over'); };
   $('#st-save').onclick = () => {
     if (!studio) return;
     const thumb = studio.snapshot();
-    sheet(`<h2>Save design</h2><img src="${thumb}" alt="" style="width:55%;align-self:center"><form class="stack"><label class="field">Name<input id="f-dname" required value="Sweater ${db.designs.length + 1}" autocomplete="off"></label><button class="btn block">Save to My designs</button></form>`, (el, close) => {
+    sheet(`<h2>Save design</h2><img src="${thumb}" alt="" style="width:55%;align-self:center"><form class="stack"><label class="field">Name<input id="f-dname" required value="${esc((GARMENTS[db.current.garment] || GARMENTS.classic).label)} ${db.designs.length + 1}" autocomplete="off"></label><button class="btn block">Save to My designs</button></form>`, (el, close) => {
       $('form', el).addEventListener('submit', (e) => {
         e.preventDefault();
-        db.designs.push({ id: uid(), at: Date.now(), name: $('#f-dname', el).value.trim() || 'Sweater', thumb, design: structuredClone(db.current) });
+        db.designs.push({ id: uid(), at: Date.now(), name: $('#f-dname', el).value.trim() || 'Design', thumb, design: structuredClone(db.current) });
         save(); close(); toast('Saved to Patterns → My designs');
       });
     });
@@ -783,7 +792,7 @@ function renderStudio() {
   import('./sweater.js').then(({ Sweater }) => {
     if (tab !== 'studio' || !stage.isConnected) return;
     studio = new Sweater(stage, db.current, (area) => { ui.area = area; ui.mode = 'colors'; panel(); });
-  }).catch(() => toast('The sweater could not be loaded'));
+  }).catch(() => toast('The studio could not be loaded'));
 }
 
 /* ---------- routing ---------- */
@@ -798,11 +807,20 @@ function render() {
 function go(t, id = null) {
   if (!screens[t]) t = 'home';
   if (t !== tab || id !== ui.open) { ui.q = ''; view.scrollTop = 0; }
-  tab = t; ui.open = id; history.replaceState(null, '', '#' + t + (id ? '/' + id : '')); render();
+  tab = t; ui.open = id; guard(); history.replaceState(history.state || { root: 1 }, '', '#' + t + (id ? '/' + id : '')); render();
 }
 $$('#tabs button').forEach((b) => (b.onclick = () => go(b.dataset.tab)));
 const fromHash = () => { const [t, id] = location.hash.slice(1).split('/'); go(t || 'home', id || null); };
-window.addEventListener('hashchange', fromHash);
+// The phone's back button: close what is open, then go to the list, then home, and only then leave the app.
+// guard() keeps one extra history entry above the first one for as long as there is something to go back from.
+function guard() { if (!history.state?.up && (ui.open || tab !== 'home' || $('.scrim, .viewer'))) history.pushState({ up: 1 }, '', location.hash); }
+window.addEventListener('popstate', (e) => {
+  if (!e.state) { fromHash(); return; } // the address was changed by hand
+  if (e.state.up) { guard(); render(); return; }
+  const top = $$('.viewer').at(-1);
+  if ($('.scrim')) { $('#sheet-root').innerHTML = ''; go(tab, ui.open); } else if (top) { $('[data-x]', top).click(); go(tab, ui.open); } else go(ui.open ? tab : 'home');
+});
+history.replaceState(history.state || { root: 1 }, '', location.href);
 fromHash();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
