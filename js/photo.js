@@ -2,6 +2,7 @@
 // the body/sleeves plus colors for collar, cuffs and hem.
 import { PATTERN_ROWS, GRID_W } from './grid.js';
 
+import { under } from './light.js';
 const hex = (c) => '#' + c.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
 
 export function loadPhoto(file, max = 800) {
@@ -349,7 +350,7 @@ function exact(T, seg, k, x) {
   const at = ((T.pick ||= [])[k] ||= (() => { const o = [], n = seg.labels.length, step = Math.max(1, Math.floor((T.count[k] || 1) / 4000)); for (let i = 0, c = 0; i < n; i++) if (seg.labels[i] === k && seg.alpha[i] === 255 && c++ % step === 0) o.push(i); return o; })());
   if (at.length < 20) return x.t; const vs = at.map((i) => light(T, i, x)); let t = x.t.slice();
   for (let it = 0; it < 12; it++) { let off = 0; t = t.map((c, a) => { let s = 0; for (const v of vs) s += toLin(lit(c, v, x.hi, x.deep[a])); const got = fromLin(s / vs.length), miss = x.t[a] - got; off = Math.max(off, Math.abs(miss)); return Math.max(0, Math.min(255, c + miss)); }); if (off < 0.6) break; }
-  const w = Math.max(0, Math.min(1, (Math.min(...x.t) - 205) / 25)); return t.map((c, a) => c + (Math.min(c, x.t[a] * 0.95) - c) * w); // nearly white yarn: the lit stitches get the color and the rest is shade, or it would glow
+  return t.map((c, a) => c + (Math.min(c, x.t[a] * 0.95) - c) * x.pale); // nearly white yarn: the lit stitches get the color and the rest is shade, or it would glow
 }
 const light = (T, i, x) => {
   const v = x.f ? Math.max(-1.3, Math.min(x.f.top, (T.low[i] - x.mid) * x.gl + x.f.F[i] * x.gd + x.f.A[i])) : Math.max(-1.1, Math.min(0.7, (T.low[i] - x.mid) * x.gl + (T.soft[i] + (T.det[i] - T.soft[i]) * x.fine) * x.gd));
@@ -363,8 +364,9 @@ export function recolor(canvas, seg, colors, feel, still, make) {
   const room = (T.room ||= (() => { const s = [1, 1, 1], d = seg.orig.data; for (let i = 0; i < seg.alpha.length; i += 7) if (!seg.alpha[i]) for (let a = 0; a < 3; a++) s[a] += toLin(d[i * 4 + a]); const top = Math.max(...s); return s.map((v) => Math.min(0.35, -Math.log(v / top))); })());
   const target = colors.map((c, i) => {
     if (!c || still?.includes(i) || (!f && c.toLowerCase() === seg.palette[i])) return null;
-    const t = rgb(c), L = lum(t) / 255, far = Math.min(1, Math.abs(L - lum(seg.means[i]) / 255) / 0.35), fit = (want, has) => { const f2 = want > has ? Math.min(1, far * 2) : far; return 1 - f2 + f2 * Math.max(0.08, Math.min(1.7, want / has)); }; // a color about as light as the old one keeps the light of the photo
-    const pale = Math.max(0, Math.min(1, (Math.min(...t) - 205) / 25)), x = { t, L, f, pale, fine: 1 - 0.5 * Math.max(0, Math.min(1, (L - lum(seg.means[i]) / 255) / 0.5)), deep: deepen(t).map((v, a) => v + pale * room[a]), hi: Math.min(0.9, (0.2 + 0.5 * L) * (f?.hi || 1)), gl: fit(0.2 - 0.11 * L + 0.06 * pale, T.sl[i]), gd: fit(0.25 - 0.15 * L + 0.03 * pale, T.sd[i]), mid: T.mid[i] }; x.t = exact(T, seg, i, x); return x;
+    const pure = rgb(c), t = seg.palette.includes(c.toLowerCase()) ? pure : under(pure, seg.light), L = lum(t) / 255, // colors taken from the photo already have its light in them
+      far = Math.min(1, Math.abs(L - lum(seg.means[i]) / 255) / 0.35), fit = (want, has) => { const f2 = want > has ? Math.min(1, far * 2) : far; return 1 - f2 + f2 * Math.max(0.08, Math.min(1.7, want / has)); }; // a color about as light as the old one keeps the light of the photo
+    const pale = Math.max(0, Math.min(1, (Math.min(...pure) - 205) / 25)), x = { t, L, f, pale, fine: 1 - 0.5 * Math.max(0, Math.min(1, (L - lum(seg.means[i]) / 255) / 0.5)), deep: deepen(t).map((v, a) => v + pale * room[a]), hi: Math.min(0.9, (0.2 + 0.5 * L) * (f?.hi || 1)), gl: fit(0.2 - 0.11 * L + 0.06 * pale, T.sl[i]), gd: fit(0.25 - 0.15 * L + 0.03 * pale, T.sd[i]), mid: T.mid[i] }; x.t = exact(T, seg, i, x); return x;
   });
   if (target.every((t) => !t)) { canvas.getContext('2d').putImageData(out, 0, 0); return; }
   for (let i = 0, j = 0; i < seg.labels.length; i++, j += 4) {

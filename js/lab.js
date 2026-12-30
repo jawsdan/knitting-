@@ -1,6 +1,10 @@
 // Color lab helpers: color ideas, touch-up of the areas in a photo, storing a photo with its areas, and share cards.
 import { feelOf } from './feel.js';
 import { recolor, soften } from './photo.js';
+import { readLight, under } from './light.js';
+
+// `choice`: nothing = the light read from the photo, 'off' = exactly the colors that were picked, or a light found by tapping something white.
+export const setLight = (seg, choice) => { seg.light = choice === 'off' ? null : Array.isArray(choice) ? choice : (seg.auto ||= readLight(seg.orig)); };
 
 // Our own color sets. The first color is meant for the largest area, the next ones stand out against it.
 const SETS = [
@@ -55,7 +59,7 @@ export function dab(seg, x, y, r, k, smart, stay) {
 }
 // Quick preview of a dab while the finger moves. The exact colors follow when it lifts.
 export function quick(canvas, seg, colors, [x0, y0, w, h]) {
-  const g = canvas.getContext('2d'), im = g.getImageData(x0, y0, w, h), W = seg.orig.width, o = seg.orig.data, t = colors.map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
+  const g = canvas.getContext('2d'), im = g.getImageData(x0, y0, w, h), W = seg.orig.width, o = seg.orig.data, t = colors.map((c) => { const p = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); return seg.palette.includes(c.toLowerCase()) ? p : under(p, seg.light); });
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = (y + y0) * W + x + x0, j = (y * w + x) * 4, k = seg.labels[i], c = t[k];
     if (!c) { if (!seg.alpha[i]) for (let a = 0; a < 3; a++) im.data[j + a] = o[i * 4 + a]; continue; }
@@ -93,7 +97,7 @@ function small(seg, max = 260) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = Math.min(H - 1, Math.floor((y + 0.5) / z)) * W + Math.min(W - 1, Math.floor((x + 0.5) / z)); labels[y * w + x] = seg.labels[i]; alpha[y * w + x] = seg.alpha[i]; }
   return (seg.small = { labels, alpha, means: seg.means, palette: seg.palette, orig: g.getImageData(0, 0, w, h) });
 }
-export function thumb(seg, colors, q = 0.8, feel, still) { const s = small(seg), c = document.createElement('canvas'); c.width = s.orig.width; c.height = s.orig.height; recolor(c, s, colors, feel, still, feelOf); return c.toDataURL('image/jpeg', q); }
+export function thumb(seg, colors, q = 0.8, feel, still) { const s = Object.assign(small(seg), { light: seg.light }), c = document.createElement('canvas'); c.width = s.orig.width; c.height = s.orig.height; recolor(c, s, colors, feel, still, feelOf); return c.toDataURL('image/jpeg', q); }
 export function full(seg, colors, feel, still) { const c = document.createElement('canvas'); c.width = seg.orig.width; c.height = seg.orig.height; if (colors) recolor(c, seg, colors, feel, still, feelOf); else c.getContext('2d').putImageData(seg.orig, 0, 0); return c; }
 // Where the garment is, as fractions of the photo, so cards can zoom in on it.
 export function bounds(seg) {

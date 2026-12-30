@@ -845,7 +845,7 @@ function areas() {
 }
 function paintPhoto() {
   if (!ui.photo || !ui.seg || !db.current.shot) return;
-  Promise.all([import('./photo.js'), import('./feel.js')]).then(([{ recolor }, { feelOf }]) => { const d = db.current; if (ui.seg && ui.seg.means.length === d.shot?.length) recolor(ui.photo, ui.seg, d.shot, d.feel, d.still, feelOf); });
+  Promise.all([import('./photo.js'), import('./feel.js'), import('./lab.js')]).then(([{ recolor }, { feelOf }, { setLight }]) => { const d = db.current; if (!ui.seg || ui.seg.means.length !== d.shot?.length) return; setLight(ui.seg, d.light); recolor(ui.photo, ui.seg, d.shot, d.feel, d.still, feelOf); });
 }
 // A whole set of colors at once: on the photo, or on a drawn garment. Used by the ideas, on a copy for their pictures.
 const slots = () => { const d = db.current; return onShot() ? Math.max(1, d.shot.length - (d.still?.length || 0)) : template() ? template().yarns.length : d.pattern ? d.pattern.palette.length : 2; };
@@ -926,7 +926,7 @@ function panel() {
   const d = db.current, onPhoto = !!(ui.onPhoto && ui.photo), tabs = TABS.filter(([k]) => (onPhoto ? onShot() && ['colors', 'ideas', 'fix'] : ['ideas', ...(GARMENTS[d.garment] || GARMENTS.classic).tabs]).includes?.(k)), list = areas();
   if ((ui.area !== 'all' || template() || onPhoto) && !list.some((a) => a.id === ui.area)) ui.area = list[0].id;
   if (!tabs.some(([k]) => k === ui.mode)) ui.mode = 'colors';
-  if (ui.mode === 'fix') ui.compare = false; else ui.pick = false;
+  if (ui.mode === 'fix') ui.compare = false; else ui.pick = false; if (ui.mode !== 'colors') ui.white = false;
   $('#stage').classList.toggle('photo-on', onPhoto);
   $('#st-tabs').innerHTML = tabs.map(([k, l]) => `<button role="tab" aria-selected="${k === ui.mode}" class="${k === ui.mode ? 'on' : ''}" data-m="${k}">${l}</button>`).join('');
   $$('#st-tabs button').forEach((b) => (b.onclick = () => { ui.mode = b.dataset.m; panel(); }));
@@ -937,8 +937,9 @@ function panel() {
   if (ui.mode === 'ideas') { ideasPanel(body); return; }
   if (ui.mode === 'fix') { fixPanel(body, list); return; }
   if (ui.mode === 'colors') {
-    body.innerHTML = colorRows(list) + (onShot() ? `<div class="scroller" role="group" aria-label="Kind of yarn"><span class="lbl">Yarn type</span>${FEELS.map(([k, n]) => `<button class="chip ${(db.current.feel || '') === k ? 'on' : ''}" data-feel="${k}" aria-pressed="${(db.current.feel || '') === k}">${n}</button>`).join('')}</div>` : '') + (onPhoto ? `<div class="photo-pane"><label class="btn sm ghost" for="st-file">New photo</label>${onShot() ? '<button class="btn sm ghost" id="st-orig">Reset</button><button class="btn sm" id="st-dl">Share</button>' : ''}</div>` : '');
+    const lamp = Array.isArray(d.light) ? 'white' : d.light || ''; body.innerHTML = colorRows(list) + (onShot() ? `<div class="scroller" role="group" aria-label="Light in the photo"><span class="lbl">Light</span>${[['', 'As in photo'], ['white', ui.white ? 'Now tap it' : 'Tap something white'], ['off', 'Daylight']].map(([k, n]) => `<button class="chip ${(ui.white ? 'white' : lamp) === k ? 'on' : ''}" data-light="${k}" aria-pressed="${(ui.white ? 'white' : lamp) === k}">${n}</button>`).join('')}</div>` : '') + (onShot() ? `<div class="scroller" role="group" aria-label="Kind of yarn"><span class="lbl">Yarn type</span>${FEELS.map(([k, n]) => `<button class="chip ${(db.current.feel || '') === k ? 'on' : ''}" data-feel="${k}" aria-pressed="${(db.current.feel || '') === k}">${n}</button>`).join('')}</div>` : '') + (onPhoto ? `<div class="photo-pane"><label class="btn sm ghost" for="st-file">New photo</label>${onShot() ? '<button class="btn sm ghost" id="st-orig">Reset</button><button class="btn sm" id="st-dl">Share</button>' : ''}</div>` : '');
     bindColorRows(body);
+    $$('[data-light]', body).forEach((b) => (b.onclick = () => { const k = b.dataset.light; if (k === 'white') { ui.white = !ui.white; if (ui.white) { ui.compare = false; toast('Tap paper, a wall or yarn that is white in real life'); } } else { ui.white = false; snap(); d.light = k; save(); refresh(); } panel(); }));
     $$('[data-feel]', body).forEach((b) => (b.onclick = () => { snap(); db.current.feel = b.dataset.feel; save(); refresh(); $$('[data-feel]', body).forEach((q) => { q.classList.toggle('on', q === b); q.setAttribute('aria-pressed', q === b); }); }));
     if (onShot()) { $('#st-orig').onclick = () => { snap(); d.shot = ui.seg.palette.slice(); d.feel = ''; drawAlike(d); save(); refresh(); panel(); };
       if ($('#st-still')) $('#st-still').onclick = () => { const k = Number(ui.area.slice(1)); snap(); if (d.still?.includes(k)) d.still = d.still.filter((q) => q !== k); else { d.still = [...(d.still || []), k]; d.shot[k] = ui.seg.palette[k]; drawAlike(d); toast('This part keeps its own color'); } save(); refresh(); panel(); }; $('#st-dl').onclick = shareLab; }
@@ -961,7 +962,7 @@ function panel() {
 }
 // Ready-made color sets shown on the garment itself, and the ones you kept.
 async function ideasPanel(body) {
-  const run = (ui.run = (ui.run || 0) + 1), L = await import('./lab.js'), S = onShot() ? null : (await import('./sweater.js')).Sweater; if (run !== ui.run || ui.mode !== 'ideas' || !body.isConnected) return;
+  const run = (ui.run = (ui.run || 0) + 1), L = await import('./lab.js'), S = onShot() ? null : (await import('./sweater.js')).Sweater; if (ui.seg) L.setLight(ui.seg, db.current.light); if (run !== ui.run || ui.mode !== 'ideas' || !body.isConnected) return;
   const d = db.current, n = slots(), kept = (d.kept || []).filter((k) => k.length === n), now = worn().join(), list = [...kept.map((colors, i) => ({ name: 'Kept ' + (i + 1), colors, kept: 1 })), ...(onShot() ? L.steps(ui.seg.palette.filter((_, i) => !d.still?.includes(i)), ui.page) : []), ...L.ideas(n, ui.page, db.yarn)];
   const pic = (c) => (S ? S.picture(dress(structuredClone(d), c), 150) : L.thumb(ui.seg, dress(structuredClone(d), c).shot, 0.8, d.feel, d.still)), x = $('.ideas', body)?.scrollLeft || 0;
   body.innerHTML = `<div class="scroller ideas">${list.map((q, i) => `<button data-i="${i}" class="${q.colors.join() === now ? 'on' : ''} ${q.kept || q.own ? 'mine' : ''}"><img alt="" src="${EMPTY}"><span>${esc(q.name)}</span></button>`).join('')}<button data-more class="more">${I.mix}<span>More ideas</span></button></div>
@@ -1022,7 +1023,7 @@ function mixColors() {
 async function usePhoto(file) {
   const { loadPhoto } = await import('./photo.js');
   let c; try { c = await loadPhoto(file, 1200); c.small = await loadPhoto(file); } catch { toast('That file could not be opened as a photo'); return; }
-  ui.photo = c; ui.seg = null; ui.undo = []; ui.compare = false; ui.erase = false; ui.onPhoto = true; ui.mode = 'colors'; delete db.current.shot; showPhoto(); $('.photo')?.classList.add('busy'); panel();
+  ui.photo = c; ui.seg = null; ui.undo = []; ui.compare = false; ui.erase = false; ui.onPhoto = true; ui.mode = 'colors'; ui.white = false; delete db.current.shot; delete db.current.light; showPhoto(); $('.photo')?.classList.add('busy'); panel();
   await new Promise((r) => setTimeout(r, 60)); await readPhoto(c);
 }
 // Finds the garment at a point of the photo and the colors in it, and starts over with those.
@@ -1064,7 +1065,7 @@ function showPhoto() {
   box.onpointerdown = (e) => {
     pts.set(e.pointerId, [e.clientX, e.clientY]); try { box.setPointerCapture(e.pointerId); } catch { /* fine without */ }
     if (pts.size === 2) { if (act === 'paint' && last) undoLab(true); trail = []; act = 'pinch'; last = null; const r = box.getBoundingClientRect(); pinch = { ...two(), at: { ...at }, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; return; }
-    if (pts.size > 1 || !ui.seg || !L) return; moved = false; last = null; act = ui.mode === 'fix' ? (ui.pick ? 'pick' : 'paint') : ui.compare ? 'cut' : 'tap'; if (act === 'paint') { const [x, y] = spot(e); stay = !ui.erase && x >= 0 && y >= 0 && x < cv.width && y < cv.height && ui.seg.alpha[Math.floor(y) * cv.width + Math.floor(x)] === 255; } // a stroke that starts on the garment stays on it if (act === 'cut') cut(e);
+    if (pts.size > 1 || !ui.seg || !L) return; moved = false; last = null; act = ui.mode === 'fix' ? (ui.pick ? 'pick' : 'paint') : ui.white ? 'white' : ui.compare ? 'cut' : 'tap'; if (act === 'cut') cut(e); if (act === 'paint') { const [x, y] = spot(e); stay = !ui.erase && x >= 0 && y >= 0 && x < cv.width && y < cv.height && ui.seg.alpha[Math.floor(y) * cv.width + Math.floor(x)] === 255; } // a stroke that starts on the garment stays on it
   };
   box.onpointermove = (e) => {
     const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1];
@@ -1077,6 +1078,7 @@ function showPhoto() {
     if (!pts.delete(e.pointerId)) return; const was = act; if (pts.size) return; act = null;
     if (was === 'paint') { if (!last) { if (e.type === 'pointercancel') return; snap(true); paint(e); } last = null; if (trail.length) { const path = trail; trail = []; if (path.length < 3 || !(ui.tool === 'same' ? same : trace)(ui.seg, path, path.r, ui.erase ? 255 : Number(ui.area.slice(1)), ui.tool === 'dark')) toast('Swipe along a stripe to pick it out'); } L.touched(ui.seg, ui.erase ? undefined : fresh()); save(); keepShot(); paintPhoto(); $('#st-undo').disabled = false; return; }
     if (was === 'pick' && !moved && e.type !== 'pointercancel') { const [x, y] = spot(e); ui.pick = false; if (x < 0 || y < 0 || x > cv.width || y > cv.height) { panel(); return; } if (ui.seg) cv.getContext('2d').putImageData(ui.seg.orig, 0, 0); ui.undo = []; $('.photo').classList.add('busy'); setTimeout(() => readPhoto(cv, x / cv.width, y / cv.height), 60); return; }
+    if (was === 'white' && !moved && e.type !== 'pointercancel') { const [x, y] = spot(e); import('./light.js').then(({ lightAt }) => { const l = x < 0 || y < 0 || x > cv.width || y > cv.height || !ui.seg ? null : lightAt(ui.seg.orig, x, y); if (!l) { toast('That spot is too bright, dark or colorful. Try another white spot'); return; } snap(); db.current.light = l; ui.white = false; save(); refresh(); panel(); toast('Colors now follow the light in the photo'); }); return; }
     if (was !== 'tap' || moved || e.type === 'pointercancel' || !ui.seg) return;
     const [x, y] = spot(e), i = Math.round(y) * cv.width + Math.round(x), k = x >= 0 && y >= 0 && x < cv.width && y < cv.height && ui.seg.alpha[i] === 255 ? ui.seg.labels[i] : 255;
     if (k === 255) { toast('Tap on the garment itself'); return; } ui.area = 'p' + k; ui.mode = 'colors'; panel();
