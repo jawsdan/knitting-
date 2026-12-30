@@ -84,8 +84,12 @@ export function touched(seg, k) {
 export function fewer(seg) {
   const n = seg.means.length, sh = shares(seg), v = seg.means.map(([r, g, b]) => { const l = 0.3 * r + 0.59 * g + 0.11 * b; return [l * 0.7, (r - l) * 1.6, (b - l) * 1.6]; }); let best = Infinity, p = [0, 1];
   for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) { const d = Math.hypot(...v[a].map((x, k) => x - v[b][k])); if (d < best) { best = d; p = sh[a] >= sh[b] ? [a, b] : [b, a]; } }
-  const [keep, gone] = p; for (let i = 0; i < seg.labels.length; i++) { const l = seg.labels[i]; if (l === 255) continue; seg.labels[i] = l === gone ? (keep > gone ? keep - 1 : keep) : l > gone && l < n ? l - 1 : l; }
-  seg.means.splice(gone, 1); seg.palette.splice(gone, 1); touched(seg, keep > gone ? keep - 1 : keep); return p;
+  return join(seg, ...p);
+}
+// Makes area `gone` part of area `keep`.
+export function join(seg, keep, gone) {
+  const n = seg.means.length; for (let i = 0; i < seg.labels.length; i++) { const l = seg.labels[i]; if (l === 255) continue; seg.labels[i] = l === gone ? (keep > gone ? keep - 1 : keep) : l > gone && l < n ? l - 1 : l; }
+  seg.means.splice(gone, 1); seg.palette.splice(gone, 1); touched(seg, keep > gone ? keep - 1 : keep); return [keep, gone];
 }
 
 // ---------- small versions and cards ----------

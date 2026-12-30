@@ -127,17 +127,25 @@ function joinShades(f, lab, cents, W, H, br) {
   // Two yarns make two peaks when their pixels are sorted from one color to the other, a shadow fills the gap between. 1 = no gap at all.
   const even = (a, b) => { const A = cents[a], v = cents[b].map((q, c) => q - A[c]), len = v.reduce((q, z) => q + z * z, 0), h = new Float32Array(32); for (let i = 0; i < lab.length; i++) if (lab[i] === a || lab[i] === b) { const n = 1 + Math.floor((((f[i * 3] - A[0]) * v[0] + (f[i * 3 + 1] - A[1]) * v[1] + (f[i * 3 + 2] - A[2]) * v[2]) / len + 1) * 10); if (n > 0 && n < 31) h[n]++; }
     const g = h.map((_, n) => (n && n < 31 ? h[n - 1] * 0.25 + h[n] * 0.5 + h[n + 1] * 0.25 : 0)), p = g.indexOf(Math.max(...g.slice(7, 16)), 7), q = g.indexOf(Math.max(...g.slice(16, 25)), 16); return Math.min(...g.slice(p, q + 1)) / (Math.min(g[p], g[q]) || 1); };
+  // Each pixel's place on the way from one color (0) to the other (1).
+  const along = (a, b) => { const on = new Float32Array(lab.length), val = new Float32Array(lab.length), A = cents[a], v = cents[b].map((q, c) => q - A[c]), len = v.reduce((q, z) => q + z * z, 0); for (let i = 0; i < lab.length; i++) if (lab[i] === a || lab[i] === b) { on[i] = 1; val[i] = ((f[i * 3] - A[0]) * v[0] + (f[i * 3 + 1] - A[1]) * v[1] + (f[i * 3 + 2] - A[2]) * v[2]) / len; } return { on, val }; };
+  // Near 0 when the two colors take turns stitch by stitch or in thin stripes, near 1 when each lies in large patches.
+  const patches = (a, b) => { const { on, val } = along(a, b), r = Math.round(Math.max(W, H) / 40), m = boxMean(val, W, H, r), w = boxMean(on, W, H, r); let n = 0, m1 = 0, m2 = 0, rest = 0; for (let i = 0; i < lab.length; i += 3) if (on[i]) { n++; m1 += val[i]; m2 += val[i] ** 2; rest += (val[i] - m[i] / w[i]) ** 2; } return 1 - rest / n / (m2 / n - (m1 / n) ** 2 || 1); };
+  // How much of the change happens right at the border. Yarn to yarn is most of it, a soft shadow less than half.
+  const sharp = (a, b) => { const { on, val } = along(a, b), far = o * 3; let e = 0, n = 0; for (let y = far + 1; y < H - far - 1; y++) for (let x = far + 1; x < W - far - 1; x++) { const i = y * W + x; if (on[i]) for (const d of [1, W]) if (on[i + d] && lab[i] !== lab[i + d]) { const p = i - d * (br + 1), q = i + d * (br + 2); if (on[p] && on[q] && on[i - d * far] && on[i + d * (far + 1)]) { e += (val[p] - val[q]) * (lab[i] === b ? 1 : -1); n++; } } } return n ? e / n : 1; };
+  const unsure = [];
   if (K > 1) {
     const s = Array.from({ length: K * K }, () => [0, 0, 0, 0]), size = new Array(K).fill(0);
     for (let y = o; y < H - o; y++) for (let x = o; x < W - o; x++) { const i = y * W + x, a = lab[i]; if (a >= K) continue; size[a]++;
       for (const d of [1, W]) { const b = lab[i + d]; if (b >= K || b === a) continue; const p = i - d * o, q = i + d * (o + 1); if (!(lab[p] < K && lab[q] < K)) continue; /* also when it falls outside the photo */ const m = Math.min(a, b) * K + Math.max(a, b), t = s[m]; for (let c = 0; c < 3; c++) t[c] += (f[p * 3 + c] - f[q * 3 + c]) * (a < b ? 1 : -1); t[3]++; } }
     for (let a = 0; a < K; a++) for (let b = a + 1; b < K; b++) { const t = s[a * K + b]; if (t[3] < 30) continue; const gap = Math.hypot(...cents[a].map((v, c) => v - cents[b][c])), step = Math.hypot(t[0], t[1], t[2]) / t[3], hue = Math.hypot(cents[a][1] - cents[b][1], cents[a][2] - cents[b][2]); const [p, q] = [a, b].map((k) => cents[k]), turn = Math.abs(Math.atan2(p[1] * q[2] - p[2] * q[1], p[1] * q[1] + p[2] * q[2])) * 57.3, tone = turn < 14 && Math.min(Math.hypot(p[1], p[2]), Math.hypot(q[1], q[2])) > 8; // the same hue, only darker: a shadow in a fold
-      if ((step < gap * 0.25 && gap < 30 && hue < 20) || (tone && step < gap * 0.45 && gap < 18)) info.push([a, b, gap]); else if (step > gap * (tone ? 1.05 : 1.3) && gap < 22) info.push([a, b, gap, 1]);
-      else if (turn < 21 && gap < 31 && Math.min(Math.hypot(p[1], p[2]), Math.hypot(q[1], q[2])) > 8 && Math.abs(p[0] - q[0]) > 4 && ((turn < 17 && step < gap * 0.46 && gap < 27) || (gap < 20 && step < gap * 0.46) || (turn < 6 && step < gap * 0.6) || (turn < 6.5 && Math.min(size[a], size[b]) < 0.16 * Math.max(size[a], size[b])))) { const w = even(a, b); if (w > 0.85) info.push([a, b, gap]); } } // fading, or a blend of two others
+      if ((step < gap * 0.25 && gap < 30 && hue < 20) || (tone && step < gap * 0.45 && gap < 18)) { if (patches(a, b) > 0.28) info.push([a, b, gap]); } else if (step > gap * (tone ? 1.05 : 1.3) && gap < 22) info.push([a, b, gap, 1]);
+      else if (turn < 21 && gap < 31 && Math.min(Math.hypot(p[1], p[2]), Math.hypot(q[1], q[2])) > 8 && Math.abs(p[0] - q[0]) > 4 && ((turn < 17 && step < gap * 0.46 && gap < 27) || (gap < 20 && step < gap * 0.46) || (turn < 6 && step < gap * 0.6) || (turn < 6.5 && Math.min(size[a], size[b]) < 0.16 * Math.max(size[a], size[b])))) { const w = even(a, b); if (w > 0.85) info.push([a, b, gap]); } // fading, or a blend of two others
+      else if (gap > 14 && gap < 27 && step < gap * 0.65 && Math.abs(p[0] - q[0]) > 10 && Math.max(Math.hypot(p[1], p[2]), Math.hypot(q[1], q[2])) < 19 && Math.min(size[a], size[b]) > 0.08 * Math.max(size[a], size[b]) && even(a, b) > 0.55 && sharp(a, b) < 0.5) unsure.push([a, b]); } // grey in a fold looks just like a darker grey yarn: ask
     const root = (k) => { while (to[k] !== k) k = to[k]; return k; };
     const once = new Set(); for (const [a, b, , mix] of info.sort((p, q) => p[2] - q[2])) { let p = root(a), q = root(b); if (mix) { if (once.has(a) || once.has(b)) continue; once.add(a).add(b); } // a blend goes to one side only
       if (p === q || Math.hypot(...cents[p].map((v, c) => v - cents[q][c])) > 30) continue; if (size[p] < size[q]) [p, q] = [q, p]; cents[p] = cents[p].map((v, c) => (v * size[p] + cents[q][c] * size[q]) / (size[p] + size[q])); size[p] += size[q]; to[q] = p; }
-    const left = to.map((_, k) => k).filter((k) => to[k] === k), pos = to.map((_, k) => left.indexOf(root(k))); for (let i = 0; i < lab.length; i++) if (lab[i] < K) lab[i] = pos[lab[i]]; return left.map((k) => cents[k]);
+    const left = to.map((_, k) => k).filter((k) => to[k] === k), pos = to.map((_, k) => left.indexOf(root(k))); for (let i = 0; i < lab.length; i++) if (lab[i] < K) lab[i] = pos[lab[i]]; const out = left.map((k) => cents[k]); out.ask = unsure.map((u) => u.map((k) => pos[k])).filter(([a, b]) => a !== b); return out;
   }
   return cents;
 }
@@ -233,7 +241,7 @@ export function analyze(canvas, found) {
   const deep = boxMean(Float32Array.from(alpha, (v) => (v === 255 ? 1 : 0)), W, H, Math.max(3, br * 3)); // away from the outline, where colors blend with the background
   for (let j = 0; j < inside.length; j += step) if (deep[inside[j]] > 0.999) sample.push(inside[j]);
   if (sample.length < 200) return null;
-  let cents = yarns(f, sample);
+  let cents = yarns(f, sample), ask;
   const lab = new Uint8Array(N).fill(255), near = (i) => { let b = 0, bd = Infinity; for (let k = 0; k < cents.length; k++) { const q = fdist(f, i, cents[k]); if (q < bd) { bd = q; b = k; } } return b; };
   for (let i = 0; i < N; i++) if (alpha[i]) lab[i] = near(i);
   { // along the outline, colors blend with the background: there, continue the color from further in
@@ -242,7 +250,7 @@ export function analyze(canvas, found) {
     for (let it = 0; edge.length && it < 60; it++) { const left = [], put = []; for (const i of edge) { const x = i % W; let l = 254; for (const j of [x && i - 1, x < W - 1 && i + 1, i - W, i + W]) if (j !== false && j >= 0 && j < N && lab[j] < 254) { l = lab[j]; break; } if (l < 254) put.push(i, l); else left.push(i); } if (!put.length) break; for (let k = 0; k < put.length; k += 2) lab[put[k]] = put[k + 1]; edge = left; }
     for (const i of edge) lab[i] = src[i];
   }
-  cents = joinShades(f, lab, cents, W, H, br);
+  cents = joinShades(f, lab, cents, W, H, br); const unsure = cents.ask || [];
   for (let it = 0; it < 2; it++) { // neighbours vote, which removes specks
     const src = lab.slice(), v = new Uint8Array(cents.length);
     for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
@@ -284,6 +292,7 @@ export function analyze(canvas, found) {
   const core = cents.map(() => 0); for (const i of inside) { const l = lab[i]; if (l !== 255 && i > 2 * W + 2 && i < N - 2 * W - 2 && lab[i - 2] === l && lab[i + 2] === l && lab[i - 2 * W] === l && lab[i + 2 * W] === l) core[l]++; }
   const order = cents.map((_, k) => k).filter((k) => size[k] > inside.length * 0.01 && (size[k] > inside.length * 0.08 || core[k] > size[k] * 0.12)).sort((a, b) => size[b] - size[a]);
   if (!order.length) return null;
+  ask = unsure.map((u) => u.map((k) => order.indexOf(k)).sort((a, b) => a - b)).filter(([a]) => a >= 0).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0];
   if (order.length < cents.length) { cents = order.map((k) => cents[k]); for (let i = 0; i < N; i++) if (lab[i] !== 255) lab[i] = order.includes(lab[i]) ? order.indexOf(lab[i]) : near(i); }
   else { const pos = new Uint8Array(256).fill(255); order.forEach((k, n) => { pos[k] = n; }); for (let i = 0; i < N; i++) lab[i] = pos[lab[i]]; }
 
@@ -292,7 +301,7 @@ export function analyze(canvas, found) {
   for (let i = 0; i < N; i++) if (alpha[i] === 255) { const s = sums[lab[i]]; s[0] += d[i * 4]; s[1] += d[i * 4 + 1]; s[2] += d[i * 4 + 2]; s[3]++; }
   const means = sums.map((s) => (s[3] ? [s[0] / s[3], s[1] / s[3], s[2] / s[3]] : [128, 128, 128]));
   const palette = means.map(hex);
-  const seg = { labels: lab, alpha, means, palette: palette.slice(), areas: palette.length === 1 ? ['body'] : palette.map((_, i) => 'p' + i), orig: new ImageData(new Uint8ClampedArray(d), W, H) };
+  const seg = { labels: lab, alpha, means, palette: palette.slice(), areas: palette.length === 1 ? ['body'] : palette.map((_, i) => 'p' + i), orig: new ImageData(new Uint8ClampedArray(d), W, H), ask };
   const zones = { body: palette[0], sleeves: palette[0], collar: palette[0], cuffs: palette[0], hem: palette[0] };
   if (palette.length === 1) return { pattern: null, zones, seg };
 
