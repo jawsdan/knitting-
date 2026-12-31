@@ -40,7 +40,7 @@ for (const m of db.mats) { m.kind = RENAMED[m.kind] || m.kind; m.unit = RENAMED[
 if (!db.current.pattern && Object.values(db.current.zones).every((c) => c === '#7f9fe0')) db.current = DEFAULT_DESIGN();
 
 const view = $('#view');
-let tab = 'home', studio = null, ui = { undo: [], page: 0, brush: 2, tool: 'edges', erase: false, compare: false, stash: 'yarn', q: '', sort: 'new', mode: 'colors', area: 'body', photo: null, open: null, filter: 'all' };
+let tab = 'home', studio = null, ui = { undo: [], page: 0, brush: 2, tool: 'edges', erase: false, compare: false, stash: 'yarn', q: '', sort: 'new', mode: 'colors', area: 'body', photo: null, open: null, filter: 'all', fin: 'projects' };
 
 /* ---------- icons ---------- */
 const I = {
@@ -179,12 +179,16 @@ async function shrink(file, max, q = 0.85) {
     return c.toDataURL('image/jpeg', q);
   } finally { URL.revokeObjectURL(url); }
 }
-async function addPhoto(p, file) {
-  try {
-    const id = 'img-' + uid();
-    await filePut(id, await shrink(file, 1400)); p.photos.push(id);
-    p.thumb = await shrink(file, 160, 0.7); save(); return true;
-  } catch { toast('The photo could not be saved'); return false; }
+async function addPhotos(p, files) {
+  let n = 0;
+  for (const file of files) try { const id = 'img-' + uid(); await filePut(id, await shrink(file, 1400)); p.photos.push(id); n++; } catch { toast('The photo could not be saved'); }
+  if (n) await setThumb(p); return n;
+}
+// The photo that stands for the project: the one you chose, or else the newest.
+const coverOf = (p) => (p.photos.includes(p.cover) ? p.cover : p.photos.at(-1));
+async function setThumb(p) {
+  const id = coverOf(p); if (!id) { delete p.thumb; delete p.cover; save(); return; }
+  try { p.thumb = await shrink(await (await fetch(await fileGet(id))).blob(), 160, 0.7); } catch { /* keeps the old one */ } save();
 }
 async function shareCanvas(canvas, name) {
   const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.92)), file = new File([blob], name, { type: 'image/jpeg' });
@@ -301,28 +305,34 @@ function takeOut(kind, x) { // yarn or fabric that was used without a project
   });
 }
 // Your own yarn shop. The last `fresh` entries were just used, so they fall into their shelves. `then` is what comes after.
-function openShop(fresh = 0, then) {
-  const list = usedYarn(), sum = usedSum(list), before = usedSum(list.slice(0, list.length - fresh)), next = GOALS.find((g) => g > sum), prev = GOALS.filter((g) => g <= sum).at(-1) || 0, wall = shop(list, fresh), reached = fresh && prev > before ? prev : 0;
-  const close = sheet(`<div class="shop-top"><h2>Your yarn shop</h2><button class="round" id="shop-x" aria-label="Close">${I.close}</button></div>
-    ${sum ? '' : '<p>Every skein you use gets its own place here, sorted by the kind of yarn and by color. Finish a project with yarn from your stash, or open a yarn and tap <b>I used this yarn</b>.</p>'}${wall.html}
+// It lives under Finished; this sheet is for the moment the yarn falls into place.
+function shopWall(fresh = 0) {
+  const list = usedYarn(), sum = usedSum(list), before = usedSum(list.slice(0, list.length - fresh)), next = GOALS.find((g) => g > sum), prev = GOALS.filter((g) => g <= sum).at(-1) || 0, wall = shop(list, fresh);
+  return { list, sum, before, reached: fresh && prev > before ? prev : 0, html: `${sum ? '' : '<p>Every skein you use gets its own place here, sorted by the kind of yarn and by color. Finish a project with yarn from your stash, or open a yarn and tap <b>I used this yarn</b>.</p>'}${wall.html}
     ${sum ? `<div class="stack tight">${next ? `<p class="muted">${fmt(round(next - sum))} more to reach ${next} ${next === 1 ? 'skein' : 'skeins'}</p><div class="bar"><i style="width:${((sum - prev) / (next - prev)) * 100}%"></i></div>` : ''}</div>
-    <div class="goals">${GOALS.filter((g) => g <= Math.max(50, next || 0)).map((g) => `<span class="${g <= sum ? 'got' : ''}">${g <= sum ? I.check : ''}${g}</span>`).join('')}</div>` : ''}
+    <div class="goals">${GOALS.filter((g) => g <= Math.max(50, next || 0)).map((g) => `<span class="${g <= sum ? 'got' : ''}">${g <= sum ? I.check : ''}${g}</span>`).join('')}</div>` : ''}` };
+}
+function openShop(fresh = 0, then) {
+  const { list, sum, before, reached, html } = shopWall(fresh);
+  const close = sheet(`<div class="shop-top"><h2>Your yarn shop</h2><button class="round" id="shop-x" aria-label="Close">${I.close}</button></div>${html}
     <div class="till"><span><b id="shop-n">${fmt(before)}</b> ${esc(META.yarn.unit({}, sum))} used</span>${sum && !then ? `<span>${km(list)} of yarn</span>` : ''}${then ? '<button class="btn sm" id="shop-go">Continue</button>' : ''}</div>`, (el, shut) => {
     el.classList.add('full'); $('#shop-x', el).onclick = () => { shut(); then?.(); }; if (then) $('#shop-go', el).onclick = () => { shut(); then(); };
     $$('[data-shelf]', el).forEach((b) => (b.onclick = () => openShelf(b.dataset.shelf.split('|'))));
     const n = $('#shop-n', el), made = Math.max(1, $$('.fresh', el).length);
-    drop(el, (k) => { n.textContent = fmt(k >= made || !fresh ? sum : round(before + Math.floor((sum - before) * k / made))); }).then(() => { if (el.isConnected && reached) toast(`${reached} ${reached === 1 ? 'skein' : 'skeins'} used!`); });
+    drop(el, (k) => { n.textContent = fmt(k >= made || !fresh ? sum : round(before + Math.floor((sum - before) * k / made))); }).then(() => { if (el.isConnected && reached) toast(reached === 1 ? 'Your first skein is on the shelf!' : `Goal reached: ${reached} skeins!`); });
   });
   return close;
 }
+const inShop = () => tab === 'finished' && ui.fin === 'shop' && !ui.open;
+const toShop = () => { ui.fin = 'shop'; go('finished'); };
 // What is on one shelf: the yarns, what they became, and a way to put them back.
 function openShelf([kind, color]) {
   const list = usedYarn().filter((u) => kindOf(u) === kind && colorOf(u.color) === color).reverse();
   sheet(`<h2>${esc(kind)}, ${esc(color.toLowerCase())}</h2><p class="sub">${fmt(usedSum(list))} ${META.yarn.unit({}, usedSum(list))} used</p><div class="list">${list.map((u) => `<div class="card item"><span class="dot" style="background:${esc(u.color || '#d8c4a8')}"></span><span class="txt"><b>${esc(u.name)}</b><span>${fmt(u.n)} ${META.yarn.unit(u, u.n)}${u.from ? ` · ${esc(u.from)}` : ''}</span></span>${u.own ? `<button class="btn sm ghost" data-back="${u.id}">Put back</button>` : ''}</div>`).join('')}</div><button class="btn ghost block" id="shelf-x">Back to the shop</button>`, (el, close) => {
-    $('#shelf-x', el).onclick = () => { close(); openShop(); };
+    $('#shelf-x', el).onclick = () => { close(); if (!inShop()) openShop(); };
     $$('[data-back]', el).forEach((b) => (b.onclick = () => {
       const u = db.used.find((z) => z.id === b.dataset.back), y = db.yarn.find((z) => z.id === u.y); db.used = db.used.filter((z) => z !== u); if (y) y.skeins = fine((Number(y.skeins) || 0) + u.n);
-      save(); close(); render(); toast(y ? `${y.name} is back in your stash` : 'Removed from the shop'); openShop();
+      save(); close(); render(); toast(y ? `${y.name} is back in your stash` : 'Removed from the shop'); if (!inShop()) openShop();
     }));
   });
 }
@@ -485,22 +495,41 @@ function undo(p) {
 function editProject(p, preset = {}) {
   const pats = [['', 'None'], ...db.patterns.map((x) => [x.id, x.name])];
   formSheet({
-    title: p ? 'Edit project' : 'New project', value: p || { status: 'In progress', ...preset },
+    title: p ? 'Edit project' : 'New project', value: p ? { ...p, done: dayOf(p.doneAt) } : { status: 'In progress', ...preset },
     fields: [
       { key: 'name', label: 'Name', ph: 'Blue raglan sweater', req: true },
       { key: 'craft', label: 'Craft', type: 'select', options: CRAFTS, half: true },
       { key: 'status', label: 'Status', type: 'select', options: p?.status === 'Finished' ? ['Finished'] : ['In progress', 'Planned'], half: true },
       { key: 'patternId', label: 'Pattern', type: 'select', options: pats },
-      { key: 'recipient', label: 'Who is it for?', ph: 'Me', half: true }, { key: 'due', label: 'Due date', type: 'date', half: true },
+      { key: 'recipient', label: 'Who is it for?', ph: 'Me', half: true }, p?.status === 'Finished' ? { key: 'done', label: 'Finished on', type: 'date', half: true } : { key: 'due', label: 'Due date', type: 'date', half: true },
       { key: 'needles', label: 'Needles, hook or tools', ph: '4 mm circular' },
       { key: 'notes', label: 'Notes', type: 'textarea', ph: 'Gauge, size, changes…' },
     ],
     onSave: (o) => {
+      if (o.done) p.doneAt = noon(o.done); delete o.done;
       if (p) { if (o.patternId !== (p.patternId || '')) delete p.guide; Object.assign(p, o); if (p.status === 'Planned') stopTimer(p); toast('Saved'); return; }
       const n = { id: uid(), at: Date.now(), ms: 0, uses: [], photos: [], log: [], ...preset, ...o, counters: [{ id: uid(), name: UNIT[o.craft], n: 0, goal: 0 }] };
       db.projects.push(n); go('projects', n.id); toast('Project added');
     },
-    onDelete: p ? () => { p.photos.forEach(fileDel); for (const u of p.uses) if (u.t === 'yarn' && u.taken > 0) db.used.push({ id: uid(), name: u.name, color: u.color || stashItem(u)?.color, meters: u.meters || stashItem(u)?.meters, fiber: u.fiber || stashItem(u)?.fiber, n: u.taken, at: p.doneAt || Date.now() }); db.projects = db.projects.filter((x) => x !== p); go('projects'); } : null,
+    onDelete: p ? () => { p.photos.forEach(fileDel); for (const u of p.uses) if (u.t === 'yarn' && u.taken > 0) db.used.push({ id: uid(), name: u.name, color: u.color || stashItem(u)?.color, meters: u.meters || stashItem(u)?.meters, fiber: u.fiber || stashItem(u)?.fiber, n: u.taken, at: p.doneAt || Date.now() }); db.projects = db.projects.filter((x) => x !== p); go(p.status === 'Finished' ? 'finished' : 'projects'); } : null,
+  });
+}
+const dayOf = (t) => { const d = new Date(t || Date.now()); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const noon = (day) => new Date(day + 'T12:00').getTime();
+// Something you made before you had the app, straight into the gallery.
+function addFinished() {
+  let files = [];
+  formSheet({
+    title: 'Add a finished project', top: `<label class="attach" for="f-photo">${I.camera}<span id="ph-l">Add photos</span></label><input type="file" id="f-photo" accept="image/*" multiple hidden>`,
+    fields: [
+      { key: 'name', label: 'Name', ph: 'Blue raglan sweater', req: true }, { key: 'craft', label: 'Craft', type: 'select', options: CRAFTS, half: true }, { key: 'done', label: 'Finished on', type: 'date', def: dayOf(), half: true },
+      { key: 'recipient', label: 'Who is it for?', ph: 'Me', half: true }, { key: 'needles', label: 'Needles, hook or tools', ph: '4 mm', half: true }, { key: 'notes', label: 'Notes', type: 'textarea', ph: 'Yarn, size, changes…' },
+    ],
+    mount: (el) => { $('#f-photo', el).onchange = (e) => { files = [...e.target.files]; $('#ph-l', el).textContent = files.length > 1 ? `${files.length} photos` : files[0]?.name || 'Add photos'; }; },
+    onSave: ({ done, ...o }) => {
+      const p = { id: uid(), at: Date.now(), ms: 0, uses: [], photos: [], log: [], ...o, status: 'Finished', doneAt: noon(done || dayOf()), counters: [{ id: uid(), name: UNIT[o.craft], n: 0, goal: 0 }] };
+      db.projects.push(p); ui.fin = 'projects'; toast('Added to your finished projects'); if (files.length) addPhotos(p, files).then(render);
+    },
   });
 }
 function editCounter(p, c) {
@@ -526,18 +555,18 @@ function addUse(p) {
 function finish(p) {
   stopTimer(p); save();
   sheet(`<h2>All done!</h2><p class="sub">${esc(p.name)}</p><form class="stack">
-    <label class="attach" for="f-photo">${I.camera}<span id="ph-l">Add a photo of the result</span></label><input type="file" id="f-photo" accept="image/*" hidden>
+    <label class="attach" for="f-photo">${I.camera}<span id="ph-l">Add photos of the result</span></label><input type="file" id="f-photo" accept="image/*" multiple hidden>
     ${p.uses.some(stashItem) ? '' : '<p class="muted">No materials are linked to this project, so your stash stays the same.</p>'}
     <button class="btn block">Finish project</button></form>`, (el, close) => {
-    let file = null;
-    $('#f-photo', el).onchange = (e) => { file = e.target.files[0] || file; if (file) $('#ph-l', el).textContent = file.name; };
-    $('form', el).onsubmit = async (e) => { e.preventDefault(); $('.btn', e.target).disabled = true; if (file) await addPhoto(p, file); close(); if (p.uses.some(stashItem)) whatIsLeft(p); else finished(p); };
+    let files = [];
+    $('#f-photo', el).onchange = (e) => { if (e.target.files.length) files = [...e.target.files]; if (files.length) $('#ph-l', el).textContent = files.length > 1 ? `${files.length} photos` : files[0].name; };
+    $('form', el).onsubmit = async (e) => { e.preventDefault(); $('.btn', e.target).disabled = true; if (files.length) await addPhotos(p, files); close(); if (p.uses.some(stashItem)) whatIsLeft(p); else finished(p); };
   });
 }
 // used[i] = how much of material i went into the project
 function finished(p, used = []) {
   p.uses.forEach((u, i) => { const x = stashItem(u); if (!x) return; const k = META[u.t].amount, have = Number(x[k]) || 0; u.n = used[i] ?? u.n; u.taken = Math.min(u.n, have); x[k] = fine(have - u.taken); if (u.t === 'yarn') { u.color = x.color; u.meters = x.meters; u.fiber = x.fiber; } });
-  p.status = 'Finished'; p.doneAt = Date.now(); save(); render();
+  p.status = 'Finished'; p.doneAt = Date.now(); save(); ui.fin = 'projects'; go('finished', p.id);
   const fresh = p.uses.filter((u) => u.t === 'yarn' && u.taken > 0).length; if (fresh) openShop(fresh, () => summary(p)); else summary(p);
 }
 // What is left is easy to weigh, what was used is not. So ask for that, in grams.
@@ -565,13 +594,13 @@ function whatIsLeft(p) {
 }
 function reopen(p) { // materials go back, so they are never deducted twice
   p.uses.forEach((u) => { const x = stashItem(u); if (x && u.taken) x[META[u.t].amount] = fine((Number(x[META[u.t].amount]) || 0) + u.taken); delete u.taken; });
-  p.status = 'In progress'; delete p.doneAt; save(); render(); toast('Project reopened. The materials are back in your stash.');
+  p.status = 'In progress'; delete p.doneAt; save(); go('projects', p.id); toast('Project reopened. The materials are back in your stash.');
 }
 async function summary(p) {
   const css = getComputedStyle(document.documentElement), tint = (v) => css.getPropertyValue(v).trim(), W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d'); await Promise.all([document.fonts.load('600 60px Fredoka'), document.fonts.load('700 32px Nunito')]).catch(() => {});
   x.fillStyle = tint('--moss'); x.fillRect(0, 0, W, H); x.fillStyle = tint('--card'); x.beginPath(); x.roundRect(40, 40, W - 80, H - 80, 64); x.fill();
-  let img = null; try { const last = p.photos.at(-1); if (last) img = await loadImage(await fileGet(last)); } catch { /* no photo */ }
+  let img = null; try { const last = coverOf(p); if (last) img = await loadImage(await fileGet(last)); } catch { /* no photo */ }
   x.save(); x.beginPath(); x.roundRect(72, 72, W - 144, 748, 44); x.clip();
   if (img) { const s = Math.max((W - 120) / img.width, 760 / img.height), w = img.width * s, h = img.height * s; x.drawImage(img, W / 2 - w / 2, 440 - h / 2, w, h); }
   else { x.fillStyle = tint('--green-soft'); x.fillRect(60, 60, W - 120, 760); x.drawImage(await loadImage('data:image/svg+xml,' + encodeURIComponent(I.yarn.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="420"'))), W / 2 - 210, 230, 420, 420); }
@@ -580,8 +609,8 @@ async function summary(p) {
   let fs = 70; do { x.font = `600 ${fs}px Fredoka, sans-serif`; fs -= 4; } while (x.measureText(p.name).width > W - 140 && fs > 26);
   x.fillText(p.name, W / 2, 930);
   const total = p.counters.reduce((s, k) => s + k.n, 0), used = p.uses.filter((u) => u.taken).map((u) => `${u.t === 'yarn' ? amount('yarn', stashItem(u) || u, u.taken) : `${fmt(u.taken)} ${stashItem(u)?.unit || ''}`} ${u.name}`);
-  const stats = [[hours(spent(p)), 'spent'], [String(total), (`${UNIT[p.craft].toLowerCase()}s`)], [new Date(p.doneAt || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }), 'finished']];
-  stats.forEach(([a, b], i) => { const cx = W / 2 + (i - 1) * 310; x.font = '600 46px Fredoka, sans-serif'; x.fillStyle = tint('--ink'); x.fillText(a, cx, 1040); x.font = '700 32px Nunito, sans-serif'; x.fillStyle = tint('--green'); x.fillText(b, cx, 1088); });
+  const stats = [spent(p) >= 60000 && [hours(spent(p)), 'spent'], total && [String(total), (`${UNIT[p.craft].toLowerCase()}s`)], [new Date(p.doneAt || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }), 'finished']].filter(Boolean);
+  stats.forEach(([a, b], i) => { const cx = W / 2 + (i - (stats.length - 1) / 2) * 310; x.font = '600 46px Fredoka, sans-serif'; x.fillStyle = tint('--ink'); x.fillText(a, cx, 1040); x.font = '700 32px Nunito, sans-serif'; x.fillStyle = tint('--green'); x.fillText(b, cx, 1088); });
   x.font = '700 32px Nunito, sans-serif'; used.slice(0, 3).forEach((t, i) => x.fillText(t.length > 55 ? t.slice(0, 54) + '…' : t, W / 2, 1170 + i * 46));
   sheet(`<h2>Summary</h2><img class="sum" src="${c.toDataURL('image/jpeg', 0.85)}" alt="Summary of ${esc(p.name)}"><button class="btn block" id="share">Share or save the image</button>`, (el) => { $('#share', el).onclick = () => shareCanvas(c, 'summary.jpg'); });
 }
@@ -598,7 +627,7 @@ function editCare(p) {
 }
 function careCard(p) {
   const { care, own, from, missing } = careOf(p);
-  if (!hasCare(care)) return `<p class="muted">${p.uses.length ? 'Add washing advice to your yarn in the stash, and it shows up here.' : 'Link your yarn under Materials and its washing advice shows up here.'}</p>`;
+  if (!hasCare(care)) return `<p class="muted">${p.uses.length ? 'Add washing advice to your yarn in the stash, and it shows up here.' : p.status === 'Finished' ? 'Tap Edit to write down how this one should be washed.' : 'Link your yarn under Materials and its washing advice shows up here.'}</p>`;
   const notes = [own ? 'Set by you.' : `From ${from.join(' and ')}.${from.length > 1 ? ' The most careful advice counts.' : ''}`, missing.length && `No advice for ${missing.join(' and ')} yet.`, care.guess && 'Typical for the fiber, so check your label.'].filter(Boolean).join(' ');
   return `<div class="card care">${Object.keys(CARE).filter((k) => care[k]).map((k) => `<div>${CARE_ICON[k]}<span>${esc(careText(k, care[k]))}</span></div>`).join('')}<p class="muted">${esc(notes)}</p></div>`;
 }
@@ -609,18 +638,20 @@ function projectPage(p) {
   view.innerHTML = `<div class="page">
     <div class="top"><button class="round" id="back" aria-label="Back">${I.back}</button>${statusPill(p.status)}<button class="round" id="edit" aria-label="Edit">${I.pen}</button></div>
     <div><h1>${esc(p.name)}</h1><p class="sub">${esc([p.craft, p.needles, p.recipient && `for ${p.recipient}`, p.due && !done && `due ${new Date(p.due + 'T00:00').toLocaleDateString('en-GB')}`].filter(Boolean).join(' · '))}</p></div>
-    ${done ? `<button class="btn block" id="sum">View summary</button>` : `<div class="card timer"><div><b id="clock">${clock(spent(p))}</b><span>time spent</span></div><button class="btn sm ${p.started ? 'ghost' : ''}" id="time">${p.started ? 'Pause' : 'Start timer'}</button></div>`}
+    ${done ? `${p.photos.length ? `<div class="shots${p.photos.length > 1 ? ' many' : ''}">${[coverOf(p), ...p.photos.filter((id) => id !== coverOf(p)).reverse()].map((id) => `<button data-ph="${id}" aria-label="View photo"></button>`).join('')}</div>` : ''}
+      <label class="${p.photos.length ? 'btn sm ghost block' : 'attach tall'}" for="ph" role="button">${I.camera}<span>${p.photos.length ? 'Add more photos' : 'Add photos of it'}</span></label><input type="file" id="ph" accept="image/*" multiple hidden>
+      <button class="btn block" id="sum">View summary</button>` : `<div class="card timer"><div><b id="clock">${clock(spent(p))}</b><span>time spent</span></div><button class="btn sm ${p.started ? 'ghost' : ''}" id="time">${p.started ? 'Pause' : 'Start timer'}</button></div>`}
     ${pt ? `<div class="card item"><span class="dot">${I.book}</span><button class="txt" id="pt"><b>${esc(pt.name)}</b><span>${p.guide ? 'You are here' : 'Pattern'}</span></button><button class="btn sm" id="guide">Follow</button></div><button class="card here-card" id="here" hidden></button>` : ''}
     ${done ? '' : `<button class="btn sm ghost block" id="chart">${I.ruler}${chartOf(p) ? `Chart: row ${chartOf(p).row} of ${chartOf(p).rows} · repeat ${chartOf(p).rep}` : 'Chart ruler'}</button>`}
-    <div class="head"><h2>Counters</h2><span class="row">${done ? '' : `<button class="btn sm ghost" id="undo">Undo</button><button class="btn sm" id="newc">New</button>`}</span></div>
+    ${done && !p.counters.some((c) => c.n) ? '' : `<div class="head"><h2>Counters</h2><span class="row">${done ? '' : `<button class="btn sm ghost" id="undo">Undo</button><button class="btn sm" id="newc">New</button>`}</span></div>
     ${p.counters.map((c) => `<div class="card cnt"><button class="cnt-h" data-ce="${c.id}"><b>${esc(c.name)}</b><span>${c.goal ? `goal ${c.goal}` : 'edit'}</span></button>
       <div class="counter"><button class="minus" data-c="${c.id}" data-d="-1" aria-label="${esc(c.name)} minus 1" ${done ? 'disabled' : ''}>−</button><b>${c.n}</b><button data-c="${c.id}" data-d="1" aria-label="${esc(c.name)} plus 1" ${done ? 'disabled' : ''}>+</button></div>
-      ${c.goal ? `<div class="bar"><i style="width:${Math.min(100, (c.n / c.goal) * 100)}%"></i></div>` : ''}</div>`).join('')}
-    <div class="head"><h2>Materials</h2>${done ? '' : '<button class="btn sm" id="use">From stash</button>'}</div>
-    ${p.uses.length ? `<div class="list">${p.uses.map((u, i) => { const x = stashItem(u); return `<div class="card item"><span class="dot" style="background:${esc(x?.color || '#ccc')}"></span><span class="txt"><b>${esc(x?.name || u.name)}</b><span>${done ? 'used' : 'using'} ${x ? esc(amount(u.t, x, done ? u.taken ?? u.n : u.n)) : fmt(done ? u.taken ?? u.n : u.n)}${x ? ` · ${esc(amount(u.t, x))} in stash` : ' · removed from stash'}</span></span>${done ? '' : `<button class="x" data-ru="${i}" aria-label="Remove">${I.close}</button>`}</div>`; }).join('')}</div>` : `<p class="muted">${esc(p.yarn || 'Link yarn or fabric and it comes off your stash when you finish.')}</p>`}
+      ${c.goal ? `<div class="bar"><i style="width:${Math.min(100, (c.n / c.goal) * 100)}%"></i></div>` : ''}</div>`).join('')}`}
+    ${done && !p.uses.length ? '' : `<div class="head"><h2>Materials</h2>${done ? '' : '<button class="btn sm" id="use">From stash</button>'}</div>
+    ${p.uses.length ? `<div class="list">${p.uses.map((u, i) => { const x = stashItem(u); return `<div class="card item"><span class="dot" style="background:${esc(x?.color || '#ccc')}"></span><span class="txt"><b>${esc(x?.name || u.name)}</b><span>${done ? 'used' : 'using'} ${x ? esc(amount(u.t, x, done ? u.taken ?? u.n : u.n)) : fmt(done ? u.taken ?? u.n : u.n)}${x ? ` · ${esc(amount(u.t, x))} in stash` : ' · removed from stash'}</span></span>${done ? '' : `<button class="x" data-ru="${i}" aria-label="Remove">${I.close}</button>`}</div>`; }).join('')}</div>` : `<p class="muted">${esc(p.yarn || 'Link yarn or fabric and it comes off your stash when you finish.')}</p>`}`}
     <div class="head"><h2>How to wash it</h2><button class="btn sm ghost" id="care">Edit</button></div>${careCard(p)}
-    <div class="head"><h2>Photos</h2><label class="btn sm" for="ph">Add photo</label><input type="file" id="ph" accept="image/*" hidden></div>
-    <div class="grid3">${p.photos.map((id) => `<button data-ph="${id}" aria-label="View photo"></button>`).join('')}</div>
+    ${done ? '' : `<div class="head"><h2>Photos</h2><label class="btn sm" for="ph">Add photo</label><input type="file" id="ph" accept="image/*" multiple hidden></div>
+    <div class="grid3">${p.photos.map((id) => `<button data-ph="${id}" aria-label="View photo"></button>`).join('')}</div>`}
     ${p.notes ? `<h2>Notes</h2><p class="notes">${esc(p.notes)}</p>` : ''}
     ${done ? '<button class="btn ghost block" id="reopen">Reopen project</button>' : '<button class="btn hot block" id="done">I finished it!</button>'}
   </div>`;
@@ -633,11 +664,14 @@ function projectPage(p) {
   $$('[data-c]').forEach((b) => (b.onclick = () => { count(p, p.counters.find((c) => c.id === b.dataset.c), Number(b.dataset.d)); render(); }));
   if (!done) $$('[data-ce]').forEach((b) => (b.onclick = () => editCounter(p, p.counters.find((c) => c.id === b.dataset.ce))));
   $$('[data-ru]').forEach((b) => (b.onclick = () => { p.uses.splice(Number(b.dataset.ru), 1); save(); render(); }));
-  $('#ph').onchange = async (e) => { if (e.target.files[0] && await addPhoto(p, e.target.files[0])) render(); };
+  $('#ph').onchange = async (e) => { if (await addPhotos(p, e.target.files)) render(); };
   $$('[data-ph]').forEach(async (b) => {
     const id = b.dataset.ph, src = await fileGet(id).catch(() => null); if (!src) return;
     b.style.backgroundImage = `url(${src})`;
-    b.onclick = () => sheet(`<img class="sum" src="${src}" alt=""><button class="btn sm danger block" data-del>Delete photo</button>`, (el, close) => confirmTap($('[data-del]', el), () => { fileDel(id); p.photos = p.photos.filter((x) => x !== id); if (!p.photos.length) delete p.thumb; save(); close(); render(); }));
+    b.onclick = () => sheet(`<img class="sum" src="${src}" alt="">${p.photos.length > 1 && id !== coverOf(p) ? '<button class="btn sm ghost block" id="cover">Show this one first</button>' : ''}<button class="btn sm danger block" data-del>Delete photo</button>`, (el, close) => {
+      if ($('#cover', el)) $('#cover', el).onclick = async () => { p.cover = id; close(); await setThumb(p); render(); };
+      confirmTap($('[data-del]', el), async () => { fileDel(id); p.photos = p.photos.filter((x) => x !== id); close(); await setThumb(p); render(); });
+    });
   });
 }
 setInterval(() => { const el = $('#clock'), p = db.projects.find((x) => x.id === ui.open); if (el && p?.started) el.textContent = clock(spent(p)); }, 1000);
@@ -920,7 +954,7 @@ async function saveBackup() {
 async function readBackup(file) {
   const o = JSON.parse(await file.text()), lists = ['projects', 'yarn', 'mats', 'tools', 'patterns', 'designs'];
   if (o.app !== 'knitnook' || !o.db || !o.files || !lists.every((k) => Array.isArray(o.db[k]))) throw new Error('not a backup');
-  const ok = (v, k) => (v && typeof v === 'object' ? Object.entries(v).every(([a, b]) => ok(b, Array.isArray(v) ? k : a)) : !(typeof v === 'string' && (['id', 'patternId', 'photos'].includes(k) ? /[^\w-]/.test(v) : k === 'thumb' && !/^data:image\/[\w+;=,/-]+$/.test(v))));
+  const ok = (v, k) => (v && typeof v === 'object' ? Object.entries(v).every(([a, b]) => ok(b, Array.isArray(v) ? k : a)) : !(typeof v === 'string' && (['id', 'patternId', 'photos', 'cover'].includes(k) ? /[^\w-]/.test(v) : k === 'thumb' && !/^data:image\/[\w+;=,/-]+$/.test(v))));
   if (!ok(o.db) || !Object.values(o.files).every((f) => typeof f?.s === 'string' || typeof f?.b === 'string')) throw new Error('damaged');
   return o;
 }
@@ -968,9 +1002,9 @@ const screens = {
       ${can.length ? `<h2>You can make these now</h2><div class="list">${can.slice(0, 3).map((p) => `<button class="card item" data-t="${p.id}">${thumb(p, I.book)}<span class="txt"><b>${esc(p.name)}</b><span>Your stash covers it</span></span></button>`).join('')}</div>` : ''}
       <button class="card promo" data-go="studio"><span class="grow"><b>Color lab</b><span>Sweaters, socks, hats and more in your own colors, or recolor a photo.</span></span>${I.sweater}</button>
       ${used.length ? `<button class="card pile-card" id="pile"><span><b>Your yarn shop</b><span>${fmt(usedSum(used))} ${META.yarn.unit({}, usedSum(used))} used</span></span>${plank(used)}</button>` : ''}
-      <div class="stats"><div><b>${db.projects.filter((p) => p.status === 'Finished').length}</b><span>finished</span></div><div><b>${fmt(skeins)}</b><span>skeins</span></div><div><b>${Math.round(db.projects.reduce((s, p) => s + spent(p), 0) / 3600000)}</b><span>hours</span></div></div>
+      <div class="stats"><button data-go="finished"><b>${db.projects.filter((p) => p.status === 'Finished').length}</b><span>finished ›</span></button><div><b>${fmt(skeins)}</b><span>skeins</span></div><div><b>${Math.round(db.projects.reduce((s, p) => s + spent(p), 0) / 3600000)}</b><span>hours</span></div></div>
     </div>`;
-    if ($('#pile')) $('#pile').onclick = () => openShop(); $('#gear').onclick = settings; $('#add').onclick = () => editProject();
+    if ($('#pile')) $('#pile').onclick = toShop; $('#gear').onclick = settings; $('#add').onclick = () => editProject();
     $$('[data-p]').forEach((b) => (b.onclick = () => go('projects', b.dataset.p)));
     $$('[data-t]').forEach((b) => (b.onclick = () => go('patterns', b.dataset.t)));
     $$('[data-row]').forEach((b) => (b.onclick = () => { const p = db.projects.find((x) => x.id === b.dataset.row); count(p, p.counters[0], 1); render(); }));
@@ -988,24 +1022,49 @@ const screens = {
       ${list.length ? (k === 'tools' ? toolCase(list) : `${left.length ? `<div class="list">${left.map(row).join('')}</div>` : ''}${gone.length ? `<div class="shelf"><h2>Used up</h2><span>${gone.length}</span></div><div class="list gone">${gone.map(row).join('')}</div>` : ''}`)
         : `<div class="dashed"><h2>${ui.q ? 'Nothing matches' : 'Nothing here yet'}</h2><button class="btn" id="add2">Add ${M.one}</button></div>`}
     </div>`;
-    if ($('#pile')) $('#pile').onclick = () => openShop(); $('#add').onclick = () => editStash(k); if ($('#add2')) $('#add2').onclick = () => editStash(k);
+    if ($('#pile')) $('#pile').onclick = toShop; $('#add').onclick = () => editStash(k); if ($('#add2')) $('#add2').onclick = () => editStash(k);
     $$('[data-s]').forEach((b) => (b.onclick = () => { ui.stash = b.dataset.s; ui.q = ''; render(); }));
     $$('[data-id]').forEach((b) => (b.onclick = () => editStash(k, db[k].find((y) => y.id === b.dataset.id))));
     bindSearch();
   },
 
   projects() {
-    const cur = db.projects.find((p) => p.id === ui.open); if (cur) { projectPage(cur); return; }
-    const list = sorted(db.projects);
+    const cur = db.projects.find((p) => p.id === ui.open); if (cur?.status === 'Finished') { go('finished', cur.id); return; } if (cur) { projectPage(cur); return; }
+    const list = sorted(db.projects.filter((p) => p.status !== 'Finished')), made = db.projects.filter((p) => p.status === 'Finished').length;
     view.innerHTML = `<div class="page">
       <div class="head"><h1>Projects</h1><button class="round" id="add" aria-label="New project">${I.plus}</button></div>
       ${searchBar('Search projects')}
       ${list.length ? `<div class="list">${list.map((p) => `<button class="card item" data-id="${p.id}">${thumb(p, I.folder)}<span class="txt"><b>${esc(p.name)}</b><span>${sub(p)}</span></span>${statusPill(p.status)}</button>`).join('')}</div>`
         : `<p class="sub">${ui.q ? 'No projects match your search' : 'Knitting, crochet, sewing and felting in one place'}</p><div class="stack" style="align-items:center"><button class="btn" id="add2">New project</button></div>`}
+      ${made && !ui.q ? `<button class="btn sm ghost block" data-go="finished">${made} finished ${made === 1 ? 'project' : 'projects'} ›</button>` : ''}
     </div>`;
     $('#add').onclick = () => editProject(); if ($('#add2')) $('#add2').onclick = () => editProject();
     $$('[data-id]').forEach((b) => (b.onclick = () => go(tab, b.dataset.id)));
     bindSearch();
+  },
+
+  // Everything you have made, with photos, and the yarn it took.
+  finished() {
+    const all = db.projects.filter((p) => p.status === 'Finished'), cur = db.projects.find((p) => p.id === ui.open); if (cur && !all.includes(cur)) { go('projects', cur.id); return; } if (cur) { projectPage(cur); return; }
+    const inside = ui.fin === 'shop', head = `<div class="head"><h1>Finished</h1>${inside ? '' : `<button class="round" id="add" aria-label="Add a finished project">${I.plus}</button>`}</div>
+      <div class="seg wide">${[['projects', 'Projects'], ['shop', 'Yarn shop']].map(([s, l]) => `<button data-s="${s}" class="${s === ui.fin ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    if (inside) {
+      const { list, sum, html } = shopWall();
+      view.innerHTML = `<div class="page">${head}${html}${sum ? `<div class="till inline" id="shop-sum"><span><b>${fmt(sum)}</b> ${META.yarn.unit({}, sum)} used</span><span>${km(list)} of yarn</span></div>` : ''}</div>`;
+      $$('[data-shelf]', view).forEach((b) => (b.onclick = () => openShelf(b.dataset.shelf.split('|'))));
+    } else {
+      const list = sorted(all); if (ui.sort !== 'az') list.sort((a, b) => (b.doneAt || b.at) - (a.doneAt || a.at));
+      const years = new Map(); for (const p of list) { const y = ui.sort === 'az' ? '' : new Date(p.doneAt || p.at).getFullYear(); if (!years.has(y)) years.set(y, []); years.get(y).push(p); }
+      view.innerHTML = `<div class="page">${head}${all.length > 5 ? searchBar('Search finished projects') : ''}
+        ${all.length ? (list.length ? [...years].map(([y, own]) => `${y ? `<div class="shelf"><h2>${y}</h2><span>${own.length}</span></div>` : ''}<div class="grid2">${own.map((p) => `<button class="frame" data-id="${p.id}"><span class="pic">${p.photos.length ? `<img src="${p.thumb || ''}" data-full="${coverOf(p)}" alt="">` : `${I.yarn}<i>Add a photo</i>`}${p.photos.length > 1 ? `<em>${p.photos.length}</em>` : ''}</span><b>${esc(p.name)}</b><small>${esc([new Date(p.doneAt || p.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), p.recipient && `for ${p.recipient}`].filter(Boolean).join(' · '))}</small></button>`).join('')}</div>`).join('') : '<p class="sub">No finished projects match your search</p>')
+          : `<div class="dashed">${I.sweater}<h2>Your own gallery</h2><p>When you finish a project it moves here, with its photos. You can also add things you made before.</p><button class="btn" id="add2">Add a finished project</button></div>`}</div>`;
+      $('#add').onclick = addFinished; if ($('#add2')) $('#add2').onclick = addFinished;
+      $$('[data-id]').forEach((b) => (b.onclick = () => go(tab, b.dataset.id)));
+      // the small picture is there at once, the sharp one is fetched when it is about to be seen
+      const eye = new IntersectionObserver((es) => es.forEach(async (e) => { if (!e.isIntersecting) return; eye.unobserve(e.target); const src = await fileGet(e.target.dataset.full).catch(() => null); if (src) e.target.src = src; }), { root: view, rootMargin: '300px' });
+      $$('[data-full]').forEach((i) => eye.observe(i)); bindSearch();
+    }
+    $$('[data-s]').forEach((b) => (b.onclick = () => { ui.fin = b.dataset.s; ui.q = ''; view.scrollTop = 0; render(); }));
   },
 
   patterns() {
@@ -1366,7 +1425,7 @@ const fromHash = () => { const [t, id] = location.hash.slice(1).split('/'); go(t
 // guard() keeps one extra history entry above the first one for as long as there is something to go back from.
 function guard() { if (!history.state?.up && (ui.open || tab !== 'home' || $('.scrim, .viewer'))) history.pushState({ up: 1 }, '', location.hash); }
 window.addEventListener('popstate', (e) => {
-  if (!e.state) { fromHash(); return; } // the address was changed by hand
+  if (!e.state) { history.replaceState({ root: 1 }, ''); fromHash(); return; } // the address was changed by hand
   if (e.state.up) { guard(); render(); return; }
   const top = $$('.viewer').at(-1);
   const cam = $('.viewer.cam'); if (cam && $('.scrim')) { $('[data-x]', cam).click(); guard(); return; } // back to the form behind the camera
