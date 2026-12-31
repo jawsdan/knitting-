@@ -369,21 +369,25 @@ function editStash(kind, x, preset) {
 // Choose the yarn by name and everything except the color is filled in.
 function yarnPicker(form) {
   const name = form.elements.name, box = document.createElement('div'), old = !!form.dataset.old; box.className = 'found'; box.hidden = true; name.closest('.field').after(box); name.setAttribute('aria-controls', 'found'); box.id = 'found';
-  import('./yarns.js').then(({ findYarn }) => {
-    let list = [], done = '';
+  import('./yarns.js').then(({ findYarn, BRANDS }) => {
+    let list = [], done = '', brand = '';
     const show = () => {
       if (old && !name.dataset.touched) return; if (name.value === done && done) return;
-      list = findYarn(name.value, [...db.yarn, ...Object.values(db.codes)].map(pickKeys)); box.hidden = !list.length; box.className = 'found';
-      box.innerHTML = list.map((y, i) => `<button type="button" data-y="${i}"><b>${esc(y.name)}</b><span>${esc([y.brand, y.fiber, y.meters && `${fmt(y.meters)}\u00a0m`].filter(Boolean).join(' · '))}${y.own ? ' · your own' : ''}</span></button>`).join(''); box.scrollTop = 0;
+      list = findYarn(name.value, [...db.yarn, ...Object.values(db.codes)].map(pickKeys), brand); box.hidden = !list.length && !brand; box.className = 'found';
+      box.innerHTML = `<div class="makers">${['', ...BRANDS].map((b) => `<button type="button" class="chip ${b === brand ? 'on' : ''}" data-maker="${b}">${b.replace(' Garn', '') || 'All'}</button>`).join('')}</div>` + (list.length ? '' : '<p class="muted">No yarn with that name here.</p>') + list.map((y, i) => `<button type="button" data-y="${i}"><b>${esc(y.name)}</b><span>${esc([y.brand, y.fiber, y.meters && `${fmt(y.meters)}\u00a0m`].filter(Boolean).join(' · '))}${y.own ? ' · your own' : ''}</span></button>`).join(''); box.scrollTop = 0;
     };
     name.addEventListener('focus', show); name.addEventListener('input', () => { done = ''; show(); });
     name.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !box.hidden) { box.hidden = true; e.stopPropagation(); } });
-    form.addEventListener('focusin', (e) => { if (e.target !== name && !box.contains(e.target) && box.className === 'found') box.hidden = true; });
+    let down = false; // closing the list in the middle of a press would move the button away from the finger
+    const close = () => { if (box.className === 'found' && document.activeElement !== name && !box.contains(document.activeElement)) box.hidden = true; };
+    form.addEventListener('mousedown', () => { down = true; addEventListener('mouseup', () => { down = false; setTimeout(close); }, { once: true }); });
+    form.addEventListener('focusin', () => { if (!down) close(); });
     box.onclick = (e) => {
+      const m = e.target.closest('[data-maker]'); if (m) { brand = m.dataset.maker; show(); return; }
       const y = list[e.target.closest('[data-y]')?.dataset.y]; if (!y) return;
       for (const k of CODE_KEYS) { const i = form.elements[k]; if (k === 'care' || k === 'shade' || !i) continue; i.value = k === 'gauge' ? stitches(y[k]) : y[k] || (k === 'weight' ? i.value : ''); i.classList.toggle('filled', !!y[k]); i.dataset.filled = 1; delete i.dataset.touched; }
       for (const k in CARE) form.elements['care_' + k].value = ''; const c = y.care || careForFiber(y.fiber); if (c) { putCare(form, c); if (!c.guess) $('[data-care-note]', form).textContent = 'From the maker. Check your label.'; }
-      done = name.value; name.blur(); box.className = 'found picked'; box.innerHTML = `<p role="status">${esc([y.brand, y.name].filter(Boolean).join(' '))} is filled in. Now only the color is missing.</p><button type="button" class="btn sm block">${I.camera}Scan the color</button>`;
+      done = name.value; name.blur(); box.className = 'found picked'; box.innerHTML = `<p role="status">${esc([y.brand, y.name].filter(Boolean).join(' '))} is filled in. ${y.gauge && y.needles || y.own ? 'Now only the color is missing.' : `Look at your label for the ${y.needles ? 'gauge' : 'needles and gauge'}, and add the color.`}</p><button type="button" class="btn sm block">${I.camera}Scan the color</button>`;
       $('button', box).onclick = (ev) => { ev.stopPropagation(); $('[data-aim=color]', form).click(); };
       form.elements.color.addEventListener('input', () => { if (box.className !== 'found') box.hidden = true; }, { once: true });
     };
