@@ -92,6 +92,101 @@ const MAKERS = {
     ['Viking Wool', 'Worsted', '100% highland merino wool', 50, 100, '4.5-5', 18, 'wool flat'],
     ['Vår', 'Worsted', '100% cotton', 50, 80, '4-4.5', 0, ''],
   ],
+  'Rauma': [
+    ['3-tråds Strikkegarn', 'DK', '100% Norwegian wool', 50, 108, '3.5', 22, 'wool'],
+    ['Babygarn', 'Fingering', '100% merino wool, superwash', 50, 175, '2.5-3', 28, ''],
+    ['Finullgarn', 'Fingering', '100% Norwegian wool', 50, 175, '3', 26, 'hand flat'],
+    ['Fivel', 'Worsted', '100% Norwegian lambswool', 50, 100, '4-5', 17, ''],
+    ['Gammelserie', 'Fingering', '100% wool', 50, 160, '2.5', 28, 'hand flat'],
+    ['Lamullgarn', 'Fingering', '100% Norwegian wool', 50, 250, '2.5-2.75', 31, ''],
+    ['Mitu', 'DK', '50% alpaca, 50% wool', 50, 100, '3.5-4', 21, 'hand flat'],
+    ['Tumi', 'Fingering', '50% alpaca, 50% wool', 50, 130, '2.5-3.5', 25, 'hand flat'],
+    ['Vams', 'Aran', '100% Norwegian wool', 50, 83, '5', 18, 'hand flat'],
+    ['Vandre', 'Worsted', '100% wool', 50, 120, '3.5', 20, 'w40'],
+  ],
+  'Dale Garn': [
+    ['Alpakka Forte', 'Sport', '80% alpaca, 20% nylon', 50, 133, '2.5-3', 26, 'wool flat'],
+    ['Baby Ull', 'Fingering', '100% merino wool, superwash', 50, 165, '2.5-3', 30, 'w40 flat'],
+    ['Falk', 'DK', '100% wool, superwash', 50, 106, '3-4', 22, ''],
+    ['Heilo', 'Sport', '100% Norwegian wool', 50, 100, '2.5-3.5', 24, ''],
+    ['Lerke', 'DK', '53% merino wool, 47% cotton', 50, 115, '4', 22, ''],
+    ['Lille Lerke', 'Sport', '53% merino wool, 47% cotton', 50, 142, '2.5-3', 27, 'w30'],
+  ],
+  'Hillesvåg': [
+    ['Ask', 'Fingering', '100% Norwegian wool', 100, 315, '3', 24, 'wool flat'],
+    ['Blåne', 'Bulky', '100% Norwegian pelt wool', 100, 114, '6', 14, 'wool flat'],
+    ['Embla', 'Worsted', '100% Norwegian wool', 100, 210, '4', 20, 'wool flat'],
+    ['Luna', 'Aran', '100% Norwegian lambswool', 100, 200, '4.5-5', 18, 'wool flat'],
+    ['Sølje', 'Fingering', '100% Norwegian pelt wool', 100, 350, '3', 25, 'wool flat'],
+    ['Tinde', 'DK', '100% Norwegian pelt wool', 100, 260, '3.5-4', 22, 'wool flat'],
+    ['Vidde', 'Aran', '100% Norwegian wool', 100, 200, '4.5-5', 18, 'wool flat'],
+    ['Vilje', 'Fingering', '100% Norwegian lambswool', 100, 375, '3', 25, 'wool flat'],
+  ],
+  'Du Store Alpakka': [
+    ['Alpakka Forte', 'Sport', '80% alpaca, 20% nylon', 50, 133, '2.5-3', 26, 'wool flat'],
+    ['Alpakka Wool', 'Fingering', '60% alpaca, 40% wool', 50, 166, '3', 27, ''],
+    ['Dreamline Air', 'Lace', '78% suri alpaca, 22% nylon', 25, 237, '2.5-3.5', 25, 'hand flat'],
+    ['Mini Sterk', 'Fingering', '40% alpaca, 40% merino wool, 20% nylon', 50, 166, '3', 27, 'wool flat'],
+    ['Sterk', 'DK', '40% alpaca, 40% merino wool, 20% nylon', 50, 137, '3.5-4', 22, 'hand flat'],
+    ['Tynn Alpakka', 'Fingering', '100% alpaca', 50, 167, '3', 27, ''],
+  ],
+  'Knitting for Olive': [
+    ['Compatible Cashmere', 'Lace', '100% cashmere', 25, 150, '1.75-2.25', 36, 'hand flat'],
+    ['Cotton Merino', 'Fingering', '70% cotton, 30% merino wool', 50, 250, '3', 28, 'hand flat'],
+    ['Heavy Merino', 'Worsted', '100% merino wool', 50, 125, '4.5', 19, 'hand flat'],
+    ['Merino', 'Fingering', '100% merino wool', 50, 250, '3', 28, 'hand flat'],
+    ['No Waste Wool', 'Fingering', '50% recycled wool, 50% merino wool', 50, 225, '3', 28, 'hand flat'],
+    ['Pure Silk', 'Fingering', '100% silk', 50, 250, '3', 28, 'hand flat'],
+    ['Soft Silk Mohair', 'Lace', '70% mohair, 30% silk', 25, 225, '', 0, 'hand flat'],
+  ],
+  'Isager': [
+    ['Alpaca 1', 'Lace', '100% alpaca', 50, 400, '3', 28, 'hand flat'],
+    ['Alpaca 2', 'Fingering', '50% alpaca, 50% merino wool', 50, 250, '3', 0, 'hand'],
+    ['Alpaca 3', 'Aran', '50% alpaca, 50% wool', 50, 125, '5', 16, 'hand flat'],
+    ['Highland Wool', 'Fingering', '100% wool', 50, 275, '2.5-3', 26, 'hand'],
+    ['Jensen', 'DK', '100% wool', 50, 125, '3.5-4', 22, 'hand flat'],
+    ['Merilin', 'Fingering', '80% wool, 20% linen', 50, 208, '3', 26, 'hand flat'],
+    ['Silk Mohair', 'Lace', '75% mohair, 25% silk', 25, 212, '2-5', 0, 'hand flat'],
+    ['Soft', 'Aran', '56% alpaca, 44% cotton', 50, 125, '5.5-6', 15, 'hand flat'],
+    ['Spinni', 'Lace', '100% wool', 100, 600, '2-5', 0, ''],
+    ['Tvinni', 'Fingering', '100% merino wool', 100, 510, '3', 26, ''],
+  ],
+  'Filcolana': [
+    ['Alva', 'Lace', '100% alpaca', 25, 175, '2.5-3.5', 28, 'hand flat'],
+    ['Anina', 'Fingering', '100% merino wool, superwash', 50, 210, '2.5-3', 32, ''],
+    ['Arwetta', 'Fingering', '80% merino wool, 20% nylon, superwash', 50, 210, '2.5-3', 30, 'w30 flat'],
+    ['Merci', 'Fingering', '50% merino wool, 50% cotton', 50, 200, '2.5-3', 27, ''],
+    ['Pernilla', 'Sport', '100% Peruvian highland wool', 50, 175, '3-4', 23, 'hand flat'],
+    ['Peruvian Highland Wool', 'Aran', '100% Peruvian highland wool', 50, 100, '4-5', 18, 'hand flat'],
+    ['Tilia', 'Lace', '70% mohair, 30% silk', 25, 210, '3-4', 21, 'hand flat'],
+    ['Vilja', 'Fingering', '100% alpaca', 50, 165, '2.5-3.5', 29, 'hand'],
+  ],
+  'Istex': [
+    ['Álafosslopi', 'Bulky', '100% Icelandic wool', 100, 100, '5.5-6.5', 13, 'hand flat'],
+    ['Einband', 'Lace', '100% Icelandic wool', 50, 225, '2.5-4', 23, ''],
+    ['Jöklalopi', 'Bulky', '100% Icelandic wool', 100, 60, '8-9', 9, ''],
+    ['Léttlopi', 'Aran', '100% Icelandic wool', 50, 100, '4.5-5', 18, 'hand flat'],
+    ['Plötulopi', 'Worsted', '100% Icelandic wool, unspun', 100, 300, '4.5', 19, 'hand flat'],
+  ],
+  'Malabrigo': [
+    ['Arroyo', 'Sport', '100% merino wool, superwash', 100, 306, '3.5-4', 21, ''],
+    ['Mechita', 'Fingering', '100% merino wool, superwash', 100, 384, '2.25-2.75', 28, ''],
+    ['Rasta', 'Bulky', '100% merino wool', 150, 82, '9-12', 9, 'hand flat'],
+    ['Rios', 'Worsted', '100% merino wool, superwash', 100, 192, '4-5', 20, ''],
+    ['Silky Merino', 'DK', '50% silk, 50% merino wool', 50, 137, '3.5-4', 23, 'hand flat'],
+    ['Sock', 'Fingering', '100% merino wool, superwash', 100, 402, '2.25-3.25', 32, ''],
+    ['Ultimate Sock', 'Fingering', '75% merino wool, 25% nylon, superwash', 100, 384, '2.25-3.25', 28, ''],
+    ['Worsted', 'Aran', '100% merino wool', 100, 192, '4.5-5.5', 18, 'hand flat'],
+  ],
+  'Cascade Yarns': [
+    ['128 Superwash', 'Bulky', '100% wool, superwash', 100, 117, '6', 14, ''],
+    ['220', 'Worsted', '100% Peruvian highland wool', 100, 200, '4.5-5', 19, 'hand flat'],
+    ['220 Superwash', 'Worsted', '100% wool, superwash', 100, 200, '4-4.5', 21, ''],
+    ['220 Superwash Sport', 'Sport', '100% wool, superwash', 50, 124, '3.75-4', 23, ''],
+    ['Eco+', 'Bulky', '100% Peruvian highland wool', 250, 437, '5.5-6', 15, 'hand flat'],
+    ['Heritage', 'Fingering', '75% merino wool, 25% nylon, superwash', 100, 400, '2.25-3.25', 28, 'w30'],
+    ['Ultra Pima', 'DK', '100% cotton', 100, 200, '3.75-4', 23, ''],
+  ],
 };
 export const BRANDS = Object.keys(MAKERS);
 export const YARNS = Object.entries(MAKERS).flatMap(([brand, list]) => list.map(([name, weight, fiber, grams, meters, needles, gauge, care]) => {
@@ -106,5 +201,5 @@ export function findYarn(text, own = [], brand = '') {
   const q = plain(text), words = q.split(' ').filter(Boolean), have = new Set(YARNS.map(key)), all = [...YARNS];
   for (const y of own) if (y.name && !have.has(key(y))) { have.add(key(y)); all.push({ ...y, own: true }); }
   const hit = (y) => { const t = ' ' + plain(y.brand) + ' ' + plain(y.name); return words.every((w) => t.includes(' ' + w)); };
-  return all.filter((y) => (!brand || y.brand === brand) && hit(y)).sort((a, b) => plain(b.name).startsWith(q) - plain(a.name).startsWith(q) || a.name.localeCompare(b.name));
+  return all.filter((y) => (!brand || y.brand === brand) && hit(y)).sort((a, b) => plain(b.name).startsWith(q) - plain(a.name).startsWith(q) || /^\d/.test(a.name) - /^\d/.test(b.name) || a.name.localeCompare(b.name));
 }

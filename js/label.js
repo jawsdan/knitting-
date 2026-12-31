@@ -10,7 +10,7 @@ const BRANDS = ['Sandnes Garn', 'Drops', 'Garnstudio', 'Rauma', 'Dale Garn', 'Hi
 const ALIAS = [['Viking Garn', /viking of norway/i], ['Drops', /garn ?studio|drops design/i], ['Sandnes Garn', /san?dnes ?[gc]arn/i]];
 const MAKER = { 7071723: 'Drops', 7039560: 'Sandnes Garn', 7071281: 'Viking Garn' };
 // Names printed in handwriting are hard to read. When every word of one is found and weight and length agree, use it. [name, grams, metres]
-const known = (brand) => YARNS.filter((y) => y.brand === brand && !/^(superwash|merino|merinoull|bamboo|cashmere|line)$/i.test(y.name)).map((y) => [y.name, y.grams, y.meters]);
+const known = (brand) => YARNS.filter((y) => y.brand === brand && !/^(superwash|merino|merinoull|bamboo|cashmere|line|worsted|sock|soft|220|pure silk|silk mohair|cotton merino|highland wool)$/i.test(y.name)).map((y) => [y.name, y.grams, y.meters]);
 export const makerOf = (code) => MAKER[String(code || '').slice(0, 7)] || '';
 const num = (s) => Number(String(s).replace(',', '.'));
 export const bare = (s) => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
