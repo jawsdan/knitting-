@@ -1,7 +1,7 @@
 // Tells a shadow from a yarn. Light changes little by little across a garment, a new yarn changes the color at once and
-// turns up in the same light as the others. So the light is worked out for the whole garment, and a "color" that is just
-// another one in more or less light is left out. Returns { lab, cents } without the shadows, { ask } with pairs it is
-// not sure about, or null when every color is a yarn.
+// turns up in the same light as the others. So the light is worked out for the whole garment. A "color" that is just another
+// one in more or less light is left out, and with two or three yarns every pixel is read in the light where it lies.
+// Returns { lab, cents, ask } read that way, { ask } with pairs it is not sure about, or null when nothing changes.
 import { boxMean, features } from './photo.js';
 const LUT = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
 const g = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
@@ -10,11 +10,11 @@ const LEV = 17, ZERO = 11, STEP = 0.25, light = Float32Array.from({ length: LEV 
 const TINT = 0.6, NOISE = 1 / 60, CAP = 3, SMOOTH = 0.3, JUMP = 1.5, REST = 0.012, LIMIT = 1.6;
 
 // The light on every cell of the garment, given the yarns (linear rgb).
-function solve(P, yarns) {
+function solve(P, yarns, rest = REST) {
   const { cw, ch, cell, F, n, idx } = P, C = cw * ch, D = new Float32Array(C * LEV), K = yarns.length, T = new Float32Array(LEV * K * 3), cnt = new Float32Array(C);
   for (let l = 0; l < LEV; l++) yarns.forEach((y, k) => T.set(feat(y[0] * light[l], y[1] * light[l], y[2] * light[l]), (l * K + k) * 3));
   for (let j = 0; j < n; j++) { const c = cell[j], a = F[j * 3], b = F[j * 3 + 1], e = F[j * 3 + 2]; cnt[c]++; for (let l = 0; l < LEV; l++) { let m = CAP; for (let k = 0; k < K; k++) { const q = (l * K + k) * 3, d = ((a - T[q]) ** 2 + ((b - T[q + 1]) ** 2 + (e - T[q + 2]) ** 2) * TINT) * NOISE; if (d < m) m = d; } D[c * LEV + l] += m; } }
-  const full = P.per; for (let c = 0; c < C; c++) for (let l = 0; l < LEV; l++) D[c * LEV + l] = D[c * LEV + l] / full + REST * Math.abs(l - ZERO) * (cnt[c] ? 1 : 0);
+  const full = P.per; for (let c = 0; c < C; c++) for (let l = 0; l < LEV; l++) D[c * LEV + l] = D[c * LEV + l] / full + rest * Math.abs(l - ZERO) * (cnt[c] ? 1 : 0);
   // messages between neighbouring cells, swept over the garment in all four directions
   const M = [0, 1, 2, 3].map(() => new Float32Array(C * LEV)), h = new Float32Array(LEV), on = cnt.map((v) => (v > full * 0.08 ? 1 : 0));
   const send = (from, to, way) => { if (!on[from] || !on[to]) return; const back = way ^ 1; let lo = Infinity; for (let l = 0; l < LEV; l++) { let v = D[from * LEV + l]; for (let m = 0; m < 4; m++) if (m !== back) v += M[m][from * LEV + l]; h[l] = v; if (v < lo) lo = v; }
@@ -43,17 +43,19 @@ export function unshade(px, f, lab, cents, W, H, inside) {
   let K = cents.length; if (K < 2) return null;
   const z = Math.max(5, Math.round(Math.max(W, H) / 80)), cw = Math.ceil(W / z), ch = Math.ceil(H / z), idx = [], e = Math.max(2, Math.round(Math.max(W, H) / 400));
   // only where the color is even: between two yarns, and in dots of a stitch or two, the photo holds a blend of them
+  const well = boxMean(Float32Array.from(lab, (l) => (l === 255 ? 0 : 1)), W, H, Math.round(Math.max(W, H) / 130)); // the fluff along the outline is lit by what lies behind, and says nothing about the light inside
   const rough = 30, calm = (i) => { for (const o of [e, e * W]) { const a = i - o, b = i + o; if (a < 0 || b >= W * H || lab[a] === 255 || lab[b] === 255) return false; for (const j of [a, b]) if ((f[j * 3] - f[i * 3]) ** 2 + (f[j * 3 + 1] - f[i * 3 + 1]) ** 2 + (f[j * 3 + 2] - f[i * 3 + 2]) ** 2 > rough) return false; } return true; };
   for (const i of inside) if (lab[i] < K && calm(i)) idx.push(i); if (idx.length < 300) return null;
-  const n = idx.length, P = { px, idx, n, cw, ch, z, per: z * z * Math.max(0.15, idx.length / inside.length), cell: Uint32Array.from(idx, (i) => ((((i / W) | 0) / z) | 0) * cw + (((i % W) / z) | 0)), F: new Float32Array(n * 3) }; for (let j = 0; j < n; j++) for (let c = 0; c < 3; c++) P.F[j * 3 + c] = f[idx[j] * 3 + c];
+  const cells = (idx) => { const n = idx.length, F = new Float32Array(n * 3); for (let j = 0; j < n; j++) for (let c = 0; c < 3; c++) F[j * 3 + c] = f[idx[j] * 3 + c]; return { px, idx, n, cw, ch, z, per: z * z * Math.max(0.15, n / inside.length), cell: Uint32Array.from(idx, (i) => ((((i / W) | 0) / z) | 0) * cw + (((i % W) / z) | 0)), F }; };
+  let P = cells(idx);
   const sum = cents.map(() => [0, 0, 0, 0]); for (const i of idx) { const s = sum[lab[i]]; for (let c = 0; c < 3; c++) s[c] += LUT[px[i * 4 + c]]; s[3]++; }
   let yarns = sum.map((s) => s.slice(0, 3).map((v) => v / (s[3] || 1))), size = sum.map((s) => s[3]), ids = yarns.map((_, k) => k), gone = [], ask = [];
   // every pixel again, in the light where it lies
-  const label = (yarns, { S, on }) => { const K = yarns.length, out = lab.slice(), at = (x, y) => { const c = Math.max(0, Math.min(ch - 1, y)) * cw + Math.max(0, Math.min(cw - 1, x)); return on[c] ? S[c] : -1; };
+  const label = (yarns, { S, on }) => { const K = yarns.length, wide = K === cents.length && yarns.map((_, k) => boxMean(Float32Array.from(lab, (l, i) => (l === k && well[i] > 0.995 ? 1 : 0)), W, H, Math.round(Math.max(W, H) / 25))), out = lab.slice(), at = (x, y) => { const c = Math.max(0, Math.min(ch - 1, y)) * cw + Math.max(0, Math.min(cw - 1, x)); return on[c] ? S[c] : -1; };
   const T = Array.from({ length: (LEV - 1) * 4 + 1 }, (_, l) => yarns.map((y) => { const v = 2 ** ((l / 4 - ZERO) * STEP); return feat(y[0] * v, y[1] * v, y[2] * v); }));
   for (let i = 0; i < out.length; i++) { if (lab[i] >= cents.length) continue; const gx = ((i % W) + 0.5) / z - 0.5, gy = (((i / W) | 0) + 0.5) / z - 0.5, x = Math.floor(gx), y = Math.floor(gy), u = gx - x, v = gy - y; let s = 0, w = 0; for (const [dx, dy, q] of [[0, 0, (1 - u) * (1 - v)], [1, 0, u * (1 - v)], [0, 1, (1 - u) * v], [1, 1, u * v]]) { const l = at(x + dx, y + dy); if (l >= 0) { s += l * q; w += q; } }
-    const t = T[Math.round((w ? s / w : ZERO) * 4)]; let b = 0, bd = Infinity; for (let k = 0; k < K; k++) { const d = (f[i * 3] - t[k][0]) ** 2 + (f[i * 3 + 1] - t[k][1]) ** 2 + (f[i * 3 + 2] - t[k][2]) ** 2; if (d < bd) { bd = d; b = k; } }
-    if (K > 1 && !calm(i)) { const v = 2 ** (((w ? s / w : ZERO) - ZERO) * STEP); bd = Infinity; for (let k = 0; k < K; k++) { let d = 0; for (let c = 0; c < 3; c++) d += (LUT[px[i * 4 + c]] / v - yarns[k][c]) ** 2; if (d < bd) { bd = d; b = k; } } } // a small dot is blurred with the yarn around it: half and half is measured in light, not in how it looks
+    const t = T[Math.round((w ? s / w : ZERO) * 4)]; const can = (k) => !wide || wide[k][i] > (k === lab[i] ? 0.004 : 0.03); let b = lab[i] < K ? lab[i] : 0, bd = Infinity; for (let k = 0; k < K; k++) { if (!can(k)) continue; const d = (f[i * 3] - t[k][0]) ** 2 + (f[i * 3 + 1] - t[k][1]) ** 2 + (f[i * 3 + 2] - t[k][2]) ** 2; if (d < bd) { bd = d; b = k; } }
+    if (K > 1 && !calm(i)) { const v = 2 ** (((w ? s / w : ZERO) - ZERO) * STEP); bd = Infinity; for (let k = 0; k < K; k++) { if (!can(k)) continue; let d = 0; for (let c = 0; c < 3; c++) d += (LUT[px[i * 4 + c]] / v - yarns[k][c]) ** 2; if (d < bd) { bd = d; b = k; } } } // a small dot is blurred with the yarn around it: half and half is measured in light, not in how it looks
     out[i] = b; }
     return out; };
   let now = solve(P, yarns);
@@ -70,9 +72,15 @@ export function unshade(px, f, lab, cents, W, H, inside) {
     if (!best) break;
     gone.push(ids[best.b]); yarns = best.less; size.splice(best.b, 1); ids.splice(best.b, 1); now = best.r;
   }
-  if (!gone.length) return ask.length ? { ask } : null;
-  yarns = refit(P, yarns, now.S); now = solve(P, yarns);
-  return { lab: label(yarns, now), cents: yarns.map((y) => feat(...y)), shade: { S: now.S, on: now.on, cw, ch, wide: W / z, yarns } };
+  if (!gone.length) { const n = cents.map(() => 0); for (const i of inside) if (lab[i] < n.length) n[lab[i]]++; n.sort((a, b) => b - a); if (n.length > 3 || n[1] < inside.length * 0.04) return ask.length ? { ask } : null; } // with many yarns, or hardly any of the second one, the light could explain anything
+  if (!gone.length) { const core = idx.filter((i) => well[i] > 0.995); if (core.length > 300) { P = cells(core); now = solve(P, yarns, 0.06); } }
+  for (let it = 0; it < 3; it++) { yarns = refit(P, yarns, now.S); now = solve(P, yarns, gone.length ? REST : 0.06); }
+  const out = label(yarns, now); if (!gone.length) { // where only one yarn is seen, nothing tells its color from the light: a large even area keeps the color it had
+    const R = Math.max(2, Math.round(Math.max(W, H) / 55)), flip = Float32Array.from(out, (l, i) => (l !== lab[i] ? 1 : 0)), dense = boxMean(flip, W, H, R), seen = new Uint8Array(out.length), back = new Float32Array(cw * ch);
+    for (let s0 = 0; s0 < out.length; s0++) { if (seen[s0] || !flip[s0]) continue; const st = [s0], piece = []; let top = 0; seen[s0] = 1; while (st.length) { const i = st.pop(), x = i % W; piece.push(i); if (dense[i] > top) top = dense[i]; for (const j of [x ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < out.length && flip[j] && !seen[j]) { seen[j] = 1; st.push(j); } }
+      if (top > 0.8) for (const i of piece) { out[i] = lab[i]; back[Math.floor(((i / W) | 0) / z) * cw + Math.floor((i % W) / z)]++; } }
+    for (let c = 0; c < back.length; c++) if (back[c] > z * z * 0.25) now.on[c] = 0; }
+  return { lab: out, ask, cents: yarns.map((y) => feat(...y)), shade: { S: now.S, on: now.on, cw, ch, wide: W / z, yarns } };
 }
 
 // The borders once more, now in the sharp photo and stitch by stitch: each pixel goes to the yarn it looks like in the light
@@ -87,7 +95,29 @@ export function crisp(seg) {
     const t = T[Math.round((s / w) * 4)]; let b = 0, bd = Infinity; for (let k = 0; k < K; k++) { if (k !== old[i] && wide[k][i] < 0.02) continue; const e = (share[k][i] < 0.2 ? 0.6 : 1) * ((f[i * 3] - t[k][0]) ** 2 + (f[i * 3 + 1] - t[k][1]) ** 2 + (f[i * 3 + 2] - t[k][2]) ** 2); /* lone dots are blurred, so they need not look quite as clear */ if (e < bd) { bd = e; b = k; } } out[i] = b; }
   const seen = new Uint8Array(N), few = Math.max(5, N / 120000); // a gap between two stitches is not a dot
   for (let s = 0; s < N; s++) { if (seen[s] || out[s] >= K) continue; const st = [s], px = [], l = out[s]; let next = 255; seen[s] = 1; while (st.length) { const i = st.pop(), x = i % W; px.push(i); for (const j of [x ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < N) { if (out[j] === l) { if (!seen[j]) { seen[j] = 1; st.push(j); } } else if (out[j] < K) next = out[j]; } } if (px.length < few && next < K) for (const i of px) out[i] = next; }
+  seg.labels = out; outline(seg);
   const sum = sh.yarns.map(() => [0, 0, 0, 0]); for (let i = 0; i < N; i++) if (seg.alpha[i] === 255 && out[i] < K) { const q = sum[out[i]]; for (let c = 0; c < 3; c++) q[c] += d[i * 4 + c]; q[3]++; }
   sum.forEach((q, k) => { if (q[3] > 20) { seg.means[k] = q.slice(0, 3).map((v) => v / q[3]); seg.palette[k] = '#' + seg.means[k].map((v) => Math.round(v).toString(16).padStart(2, '0')).join(''); } });
   seg.labels = out; return seg;
+}
+
+// Along the outline a pixel is part yarn, part whatever lies behind. What is nearly all background is taken out of the garment,
+// and the rest gets the yarn from just inside, or pale fluff and trousers would turn up as a rim in the lighter color.
+function outline(seg) {
+  const { labels, alpha } = seg, W = seg.orig.width, H = seg.orig.height, N = W * H, K = seg.means.length, d = seg.orig.data, big = Math.max(W, H), e = Math.round(big / 85), R = Math.round(big / 45);
+  const cov = Float32Array.from(alpha, (v) => (v > 127 ? 1 : 0)), full = boxMean(cov, W, H, e), over = (on) => { const w = boxMean(on, W, H, R), m = [0, 1, 2].map((c) => boxMean(on.map((v, i) => v * d[i * 4 + c]), W, H, R)); return { w, m }; };
+  const free = full.map((v) => (v < 0.001 ? 1 : 0)), back = over(free), busy = boxMean(free.map((v, i) => v * d[i * 4 + 1] ** 2), W, H, R), own = seg.means.map((_, k) => over(full.map((v, i) => (v > 0.995 && labels[i] === k ? 1 : 0))));
+  const e2 = Math.round(big / 200), rim = boxMean(cov, W, H, e2), put = [], steps = [e2, e2 * 2, e2 * 4].map((r) => seg.means.map((_, k) => { const m = Float32Array.from(labels, (l, i) => (l === k && rim[i] > 0.995 ? 1 : 0)); return boxMean(boxMean(m, W, H, r), W, H, r); }));
+  for (let i = 0; i < N; i++) { if (!alpha[i] || full[i] > 0.995 || labels[i] >= K) continue; let main = 0; for (let l = 1; l < K; l++) if (own[l].w[i] > own[main].w[i]) main = l; let sure = false;
+    if (back.w[i] > 0.01 && own[main].w[i] > 0.01) {
+      const b = [0, 1, 2].map((c) => back.m[c][i] / back.w[i]), away = Math.hypot(...b.map((v, c) => d[i * 4 + c] - v)); let far = 0, mine = 0, like = false, len = 0, dot = 0;
+      for (let l = 0; l < K; l++) { if (own[l].w[i] < 0.01 || own[l].w[i] < own[main].w[i] * 0.05) continue; const y = [0, 1, 2].map((c) => own[l].m[c][i] / own[l].w[i]), g = Math.hypot(...y.map((v, c) => v - b[c])); if (g > far) far = g; if (l === labels[i]) mine = g; if (Math.hypot(...y.map((v, c) => v - d[i * 4 + c])) < Math.max(30, away * 0.5)) like = true;
+        if (l === main) y.forEach((v, c) => { len += (v - b[c]) ** 2; dot += (v - b[c]) * (d[i * 4 + c] - b[c]); }); }
+      if (!like && len > 2500 && busy[i] / back.w[i] - b[1] ** 2 < 1200) { // a restless background cannot be told from fluff
+         const t = Math.max(0, Math.min(1, (dot / len - 0.12) / 0.28)); if (t < 1) alpha[i] = Math.min(alpha[i], Math.round(255 * t)); if (alpha[i] < 8) { alpha[i] = 0; put.push(i, 255); continue; } }
+      sure = like && mine > far * 0.95; // the yarn that differs most from what is behind cannot be mistaken for a blend
+    }
+    if (rim[i] > 0.995 || sure) continue;
+    for (const s of steps) { let b = 0, all = 0; for (let k = 0; k < K; k++) { all += s[k][i]; if (s[k][i] > s[b][i]) b = k; } if (all > 0.02) { put.push(i, b); break; } } }
+  for (let q = 0; q < put.length; q += 2) labels[put[q]] = put[q + 1];
 }

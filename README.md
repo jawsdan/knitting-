@@ -16,7 +16,7 @@ A companion for knitting, crochet, sewing and felting that installs on your phon
   - **Stripes in a photo are found by themselves**: thin light lines, also dotted ones, get their own color, and so does the yarn between them. Sleeves and trousers from other clothes become areas of their own (`js/bands.js`). Small motifs such as dots are compared with the knitting around them (`js/motifs.js`), and trousers or a skirt under the sweater are left out because they have no stitches (`js/waist.js`). Tiny photos are enlarged first, but a bigger photo always gives a better result.
   - **Fix areas** has tools for what was missed: swipe along a stripe to pick it out, or use **Same color** to pick up one yarn stitch by stitch.
   - **Light** makes new colors follow the light in the photo. Tap something white to measure it, or choose **Daylight** for the exact color.
-  - **Shade is not a color**: the app works out how the light falls over the garment, so a yarn in shadow stays the same color as in the light. The borders are then read stitch by stitch in the sharp photo (`js/shadow.js`).
+  - **Shade is not a color**: the app works out how the light falls over the garment, so a yarn in shadow stays the same color as in the light, and a pale motif in shadow is not mistaken for the dark yarn next to it. Along the outline, fluff and what lies behind are told apart. The borders are then read stitch by stitch in the sharp photo (`js/shadow.js`).
   - A deep fold in grey or black yarn can look just like a darker yarn. When it is not clear, the app asks **Same yarn, just in shadow?**
 - **Themes**: choose the colors in Settings. Names are in `js/themes.js`, colors at the top of `css/style.css`.
 

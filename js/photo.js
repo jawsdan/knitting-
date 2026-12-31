@@ -253,7 +253,7 @@ export function analyze(canvas, found) {
     for (const i of edge) lab[i] = src[i];
   }
   cents = joinShades(f, lab, cents, W, H, br); let unsure = cents.ask || [], shade = null;
-  { const u = unshade(soft, f, lab, cents, W, H, inside); if (u?.lab) { lab.set(u.lab); cents = u.cents; shade = u.shade; unsure = []; } else if (u) unsure = unsure.concat(u.ask); }
+  { const u = unshade(soft, f, lab, cents, W, H, inside); if (u?.lab) { lab.set(u.lab); if (u.cents.length < cents.length) unsure = u.ask = []; cents = u.cents; shade = u.shade; } if (u) unsure = unsure.concat(u.ask); }
   for (let it = 0; it < 2; it++) { // neighbours vote, which removes specks
     const src = lab.slice(), v = new Uint8Array(cents.length);
     for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
