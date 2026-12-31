@@ -3,6 +3,7 @@
 import { PATTERN_ROWS, GRID_W } from './grid.js';
 
 import { under } from './light.js';
+import { crisp, unshade } from './shadow.js';
 const hex = (c) => '#' + c.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
 
 export function loadPhoto(file, max = 800) {
@@ -251,7 +252,8 @@ export function analyze(canvas, found) {
     for (let it = 0; edge.length && it < 60; it++) { const left = [], put = []; for (const i of edge) { const x = i % W; let l = 254; for (const j of [x && i - 1, x < W - 1 && i + 1, i - W, i + W]) if (j !== false && j >= 0 && j < N && lab[j] < 254) { l = lab[j]; break; } if (l < 254) put.push(i, l); else left.push(i); } if (!put.length) break; for (let k = 0; k < put.length; k += 2) lab[put[k]] = put[k + 1]; edge = left; }
     for (const i of edge) lab[i] = src[i];
   }
-  cents = joinShades(f, lab, cents, W, H, br); const unsure = cents.ask || [];
+  cents = joinShades(f, lab, cents, W, H, br); let unsure = cents.ask || [], shade = null;
+  { const u = unshade(soft, f, lab, cents, W, H, inside); if (u?.lab) { lab.set(u.lab); cents = u.cents; shade = u.shade; unsure = []; } else if (u) unsure = unsure.concat(u.ask); }
   for (let it = 0; it < 2; it++) { // neighbours vote, which removes specks
     const src = lab.slice(), v = new Uint8Array(cents.length);
     for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
@@ -271,12 +273,13 @@ export function analyze(canvas, found) {
     for (let j = 0; j < gone.length; j += 2) lab[gone[j]] = gone[j + 1];
   }
   { // specks along the outline are background showing through, not a yarn of their own
-    const n = cents.map(() => 0); for (const i of inside) n[lab[i]]++; const main = n.indexOf(Math.max(...n)), rim = boxMean(Float32Array.from(alpha, (v) => (v ? 1 : 0)), W, H, Math.max(4, Math.round(Math.max(W, H) / 45))), seen = new Uint8Array(N), dots = cents.map(() => []);
+    const n = cents.map(() => 0); for (const i of inside) n[lab[i]]++; const main = n.indexOf(Math.max(...n)), rim = boxMean(Float32Array.from(alpha, (v) => (v ? 1 : 0)), W, H, Math.max(4, Math.round(Math.max(W, H) / 45))), seen = new Uint8Array(N), dots = cents.map(() => []), atRim = [];
     for (let s = 0; s < N; s++) if (!seen[s] && lab[s] !== 255 && lab[s] !== main) {
       const st = [s], piece = [], l = lab[s]; let deepest = 0; seen[s] = 1;
       while (st.length) { const i = st.pop(), x = i % W; piece.push(i); if (rim[i] > deepest) deepest = rim[i]; for (const j of [x && i - 1, x < W - 1 && i + 1, i - W, i + W]) if (j !== false && j >= 0 && j < N && !seen[j] && lab[j] === l) { seen[j] = 1; st.push(j); } }
-      if (deepest < 0.97 && piece.length < inside.length * 0.0015) for (const i of piece) lab[i] = main; else if (piece.length < inside.length * 0.0008) dots[l].push(piece);
+      if (deepest < 0.97 && piece.length < inside.length * 0.0015) atRim.push([l, piece]); else if (piece.length < inside.length * 0.0008) dots[l].push(piece);
     }
+    const usual = dots.map((d) => (d.length < 40 ? Infinity : d.map((q) => q.length).sort((a, b) => a - b)[d.length >> 1])); for (const [l, piece] of atRim) if (piece.length < usual[l] * 0.4 || piece.length > usual[l] * 3) for (const i of piece) lab[i] = main; // unless the garment is full of dots just like it
     for (const d of dots) if (d.length < 40) for (const piece of d) for (const i of piece) lab[i] = main; // a few stray dots are noise, hundreds are a pattern
   }
   { // a face above or trousers below: a large area of its own color entirely outside the garment's main color
@@ -303,6 +306,7 @@ export function analyze(canvas, found) {
   const means = sums.map((s) => (s[3] ? [s[0] / s[3], s[1] / s[3], s[2] / s[3]] : [128, 128, 128]));
   const palette = means.map(hex);
   const seg = { labels: lab, alpha, means, palette: palette.slice(), areas: palette.length === 1 ? ['body'] : palette.map((_, i) => 'p' + i), orig: new ImageData(new Uint8ClampedArray(d), W, H), ask };
+  if (shade) { shade.yarns = order.map((k) => shade.yarns[k]); seg.shade = shade; }
   const zones = { body: palette[0], sleeves: palette[0], collar: palette[0], cuffs: palette[0], hem: palette[0] };
   if (palette.length === 1) return { pattern: null, zones, seg };
 
@@ -432,7 +436,7 @@ export function enlarge(seg, big) {
     const sx = Math.max(0, Math.min(w - 1.001, ((x + 0.5) * w) / W - 0.5)), x0 = sx | 0, fx = sx - x0, i = y0 * w + x0, j = y * W + x, g = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy], at = [i, i + 1, i + w, i + w + 1];
     let a = 0, best = 255, top = 0; vote.fill(0); for (let n = 0; n < 4; n++) { a += seg.alpha[at[n]] * g[n]; const l = seg.labels[at[n]]; if (l < K && (vote[l] += g[n]) > top) { top = vote[l]; best = l; } }
     labels[j] = best; alpha[j] = best === 255 ? 0 : a > 252 ? 255 : Math.round(a); } }
-  return Object.assign(seg, { labels, alpha, orig });
+  return crisp(Object.assign(seg, { labels, alpha, orig }));
 }
 
 export function labelAt(canvas, seg, fx, fy) {
