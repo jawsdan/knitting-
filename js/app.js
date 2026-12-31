@@ -99,16 +99,18 @@ function putCare(form, c) {
   for (const k in CARE) if (c[k]) form.elements['care_' + k].value = c[k];
   form.elements.care_guess.value = c.guess ? 1 : ''; $('[data-care-note]', form).textContent = c.guess ? 'Typical for this fiber. Check your label.' : 'Read from the label. Check that it is right.';
 }
+const stitches = (v) => (String(v ?? '').match(/\d+(?:[.,]\d+)?/) || [''])[0].replace(',', '.'); // older yarn has "22 sts = 10 cm"
 function formSheet({ title, fields, value = {}, onSave, onDelete, intro = '', top = '', mount }) {
   value ||= {};
   const f = fields.map((x) => {
     if (x.type === 'care') return careFields(value.care);
-    const v = value[x.key] ?? x.def ?? '';
+    const v = x.type === 'gauge' ? stitches(value[x.key]) : value[x.key] ?? x.def ?? '';
     const input = x.type === 'select'
       ? `<select id="f-${x.key}" name="${x.key}">${x.options.map((o) => { const [k, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`
       : x.type === 'textarea'
         ? `<textarea id="f-${x.key}" name="${x.key}" rows="3" placeholder="${esc(x.ph || '')}">${esc(v)}</textarea>`
         : `<input id="f-${x.key}" name="${x.key}" type="${x.type || 'text'}" value="${esc(v)}" placeholder="${esc(x.ph || '')}" ${x.req ? 'required' : ''} ${x.type === 'number' ? 'min="0" step="any" inputmode="decimal"' : ''} autocomplete="off">`;
+    if (x.type === 'gauge') return `<label class="field">${esc(x.label)}<span class="unit"><input id="f-${x.key}" name="${x.key}" type="number" min="1" max="99" step="any" inputmode="decimal" value="${esc(v)}" placeholder="22" autocomplete="off"><span>stitches = 10 cm</span></span></label>`;
     if (x.type === 'color') return `<div class="field"><label for="f-${x.key}">${esc(x.label)}</label><div class="pick">${input}<button type="button" data-aim="${x.key}" aria-label="Scan the color with the camera">${I.camera}</button></div></div>`;
     return `<label class="field">${esc(x.label)}${input}</label>`;
   });
@@ -203,7 +205,7 @@ const STASH_FIELDS = {
     { key: 'color', label: 'Color', type: 'color', def: '#68b9ad', half: true }, { key: 'skeins', label: 'Skeins', type: 'number', def: 1, half: true },
     { key: 'weight', label: 'Weight', type: 'select', options: WEIGHTS, def: 'DK', half: true }, { key: 'meters', label: 'Meters per skein', type: 'number', half: true },
     { key: 'grams', label: 'Grams per skein', type: 'number', half: true }, { key: 'needles', label: 'Needles', ph: '4 mm', half: true },
-    { key: 'fiber', label: 'Fiber', ph: '100% wool' }, { key: 'gauge', label: 'Gauge', ph: '22 sts = 10 cm' },
+    { key: 'fiber', label: 'Fiber', ph: '100% wool' }, { key: 'gauge', label: 'Gauge', type: 'gauge' },
     { key: 'shade', label: 'Color number', half: true }, { key: 'lot', label: 'Dye lot', half: true },
     { key: 'care', type: 'care' }, { key: 'barcode', label: 'Barcode', ph: 'Scan it, or type the number' },
   ],
@@ -222,7 +224,7 @@ function fillForm(form, info) {
   for (const [k, v] of Object.entries(info)) {
     if (k === 'care') { if (!Object.keys(CARE).some((c) => form.elements['care_' + c].value) || (form.elements.care_guess.value && !v.guess)) { putCare(form, v); n++; } continue; }
     const el = form.elements[k]; if (!el || !v || el.dataset.touched || el.dataset.filled || (el.value && !(k === 'weight' && !form.dataset.old))) continue;
-    el.value = v; el.dataset.filled = 1; el.classList.add('filled'); n++;
+    el.value = k === 'gauge' ? stitches(v) : v; el.dataset.filled = 1; el.classList.add('filled'); n++;
   }
   return n;
 }
@@ -379,18 +381,20 @@ function scanBarcode(done) {
 // Hold the ring over the yarn and its color is read live. Works from a photo too.
 function scanColor(done) {
   const el = document.createElement('div'); el.className = 'viewer cam aim'; let a = null, open = true, now = null, white = false, note = 0;
-  el.innerHTML = `<header><button class="round" data-x aria-label="Close">${I.close}</button><b>Scan the color</b></header><div class="cam-v"><video playsinline muted></video><canvas hidden></canvas><i class="ring"></i><i class="dot-w" hidden></i><p id="cam-s" role="status">Fill the ring with yarn</p></div>
-    <div class="aim-f"><div><span class="shade" id="aim-c"></span><button class="btn block" id="aim-ok" disabled>Use this color</button></div><div class="two"><button class="btn sm ghost" id="aim-w" aria-pressed="false">Tap white paper</button><label class="btn sm ghost" for="aim-p" role="button">Use a photo</label></div><input type="file" id="aim-p" accept="image/*" hidden></div>`;
+  el.innerHTML = `<header><button class="round" data-x aria-label="Close">${I.close}</button><b>Scan the color</b><button class="btn sm ghost" id="aim-l" aria-pressed="false" hidden>Light</button></header><div class="cam-v"><video playsinline muted></video><canvas hidden></canvas><i class="ring"></i><i class="dot-w" hidden></i><p id="cam-s" role="status">Fill the ring with yarn</p></div>
+    <div class="aim-f"><div><span class="shade" id="aim-c"></span><button class="btn block" id="aim-ok" disabled>Use this color</button></div><label class="aim-t"><span>Darker</span><input type="range" id="aim-t" min="-1.2" max="1.2" step="0.05" value="0" aria-label="Darker or lighter"><span>Lighter</span></label><div class="two"><button class="btn sm ghost" id="aim-w" aria-pressed="false">Tap white paper</button><label class="btn sm ghost" for="aim-p" role="button">Use a photo</label></div><input type="file" id="aim-p" accept="image/*" hidden></div>`;
   document.body.append(el); guard();
   const say = (t, ms = 0) => { $('#cam-s', el).textContent = t; note = Date.now() + ms; }, box = $('.cam-v', el), w = $('#aim-w', el), press = (v) => { white = v; w.setAttribute('aria-pressed', v); };
   const close = () => { open = false; a?.stop(); el.remove(); }; $('[data-x]', el).onclick = close;
-  const show = (s) => { now = s; $('#aim-ok', el).disabled = !s; $('#aim-c', el).style.background = s ? s.hex : ''; $('#aim-c', el).title = s?.hex || ''; if (s && !white && Date.now() > note) say(s.light < 0.004 ? 'It is dark here. More light gives a truer color.' : s.hot > 0.3 ? 'Too bright. Move out of the strong light.' : s.mixed > 0.075 ? 'Several colors in the ring. Move closer to one of them.' : s.white ? 'Adjusted to your light' : 'Fill the ring with yarn. For a truer color, lay something white beside it.'); };
+  const show = (s) => { now = s; if (!white) w.textContent = s?.white ? 'Undo white' : 'Tap white paper'; $('#aim-ok', el).disabled = !s; $('#aim-c', el).style.background = s ? s.hex : ''; $('#aim-c', el).title = s?.hex || ''; if (s && !white && Date.now() > note) say(s.light < 0.004 ? 'It is dark here. More light gives a truer color.' : s.hot > 0.3 ? 'Too bright. Move out of the strong light.' : s.mixed > 0.075 ? 'Several colors in the ring. Move closer to one of them.' : s.white === 'auto' ? 'Found something white and adjusted to your light' : s.white ? 'Adjusted to your light' : 'Fill the ring with yarn. For a truer color, let some white paper show beside it.'); };
   w.onclick = () => { if (now?.white) { a.plain(); w.textContent = 'Tap white paper'; press(false); return; } press(!white); say(white ? 'Tap white paper that lies in the same light' : 'Fill the ring with yarn'); };
+  $('#aim-t', el).oninput = (e) => a?.tune(+e.target.value);
+  $('#aim-l', el).onclick = (e) => { const b = e.currentTarget, v = b.getAttribute('aria-pressed') !== 'true'; a?.lamp?.(v).then(() => b.setAttribute('aria-pressed', v)).catch(() => toast('The light could not be turned on')); };
   box.onclick = (e) => { if (!a) return; const b = box.getBoundingClientRect(), p = [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; if (!white) { a.move(p); return; }
     if (a.white(p)) { press(false); w.textContent = 'Undo white'; say('Adjusted to your light', 1500); } else say('That spot is not white. Try white paper.'); };
   $('#aim-ok', el).onclick = () => { const hex = now?.hex; if (!hex) return; close(); navigator.vibrate?.(30); done(hex); };
-  $('#aim-p', el).onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f || !a) return; const url = URL.createObjectURL(f); try { const img = await loadImage(url); if (!open) return; a.photo(img); press(false); w.textContent = 'Tap white paper'; say('Tap the yarn in the photo', 2500); } catch { toast('That file could not be opened as a photo'); } finally { URL.revokeObjectURL(url); } };
-  import('./shade.js').then(async (m) => { const t = await m.aim(box, $('.ring', el), $('.dot-w', el), show); if (!open) { t.stop(); return; } a = t; await a.start(); })
+  $('#aim-p', el).onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f || !a) return; const url = URL.createObjectURL(f); try { const img = await loadImage(url); if (!open) return; a.photo(img); $('#aim-l', el).hidden = true; press(false); w.textContent = 'Tap white paper'; say('Tap the yarn in the photo', 2500); } catch { toast('That file could not be opened as a photo'); } finally { URL.revokeObjectURL(url); } };
+  import('./shade.js').then(async (m) => { const t = await m.aim(box, $('.ring', el), $('.dot-w', el), show); if (!open) { t.stop(); return; } a = t; await a.start(); $('#aim-l', el).hidden = !a.lamp; })
     .catch((e) => { if (open) say(e?.name === 'NotAllowedError' ? 'The camera is blocked. Allow it in your browser settings, or use a photo.' : 'The camera could not start. Use a photo instead.', 6e5); });
 }
 const stashItem = (u) => db[u.t]?.find((x) => x.id === u.id);
