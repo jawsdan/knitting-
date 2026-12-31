@@ -282,17 +282,22 @@ function usedYarn() {
 }
 const usedSum = (l) => round(l.reduce((s, u) => s + u.n, 0));
 const km = (l) => { const m = l.reduce((s, u) => s + u.n * (u.meters || 0), 0); return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`; };
+// Yarn is counted in skeins, but part of a skein is shown in grams, which is what a kitchen scale says.
+const fine = (n) => Math.round(n * 10000) / 10000;
+const grams = (x, n = x.skeins) => (Number(x.grams) > 0 ? Math.round((Number(n) || 0) * x.grams) : 0);
+const amount = (t, x, n = x[META[t].amount]) => (t === 'yarn' && grams(x, n) && Math.abs(n - Math.round(n)) > 0.004 ? `${grams(x, n)} g` : `${fmt(n)} ${META[t].unit(x, n)}`);
+const inFull = (x) => amount('yarn', x) + (grams(x) && !amount('yarn', x).endsWith(' g') ? ` (${grams(x)} g)` : '');
 function takeOut(kind, x) { // yarn or fabric that was used without a project
-  const k = META[kind].amount, have = Number(x[k]) || 0, yarn = kind === 'yarn';
-  sheet(`<h2>How much did you use?</h2><p class="sub">${esc(x.name)}: ${fmt(have)} ${esc(META[kind].unit(x))} left</p><button class="btn block" id="t-all">All of it</button>
-    <form class="stack"><label class="field">Or only some (${esc(yarn ? 'skeins' : META[kind].unit(x))})<input name="n" type="number" min="0" step="any" inputmode="decimal" placeholder="${have > 1 ? 1 : 0.5}"></label><button class="btn ghost block">Take this much</button></form>
+  const k = META[kind].amount, have = Number(x[k]) || 0, yarn = kind === 'yarn', scale = yarn && grams(x) > 0;
+  sheet(`<h2>How much did you use?</h2><p class="sub">${esc(x.name)}: you have ${esc(yarn ? inFull(x) : amount(kind, x))}</p><button class="btn block" id="t-all">All of it</button>
+    ${scale ? `<form class="stack"><label class="field">Or weigh what is left (grams)<input name="left" type="number" min="0" step="any" inputmode="decimal" placeholder="${Math.round(grams(x) / 2)}"></label><button class="btn ghost block">Save what is left</button></form>` : `<form class="stack"><label class="field">Or only some (${esc(yarn ? 'skeins' : META[kind].unit(x))})<input name="n" type="number" min="0" step="any" inputmode="decimal" placeholder="${have > 1 ? 1 : 0.5}"></label><button class="btn ghost block">Take this much</button></form>`}
     <p class="muted">${yarn ? 'Yarn you use for a project comes off by itself when you finish the project. Use this for the rest.' : 'What you link to a project comes off when you finish it.'}</p>`, (el, close) => {
     const take = (n) => {
-      n = Math.min(round(n), have); if (!(n > 0)) { toast('Write how much you used'); return; }
-      x[k] = round(have - n); if (yarn) db.used.push({ id: uid(), y: x.id, name: x.name, color: x.color, meters: x.meters, fiber: x.fiber, n, at: Date.now() });
-      save(); close(); render(); if (yarn) openShop(1); toast(`${x.name}: ${x[k] ? `${fmt(x[k])} ${META[kind].unit(x)} left` : 'used up'}${yarn ? '' : ''}`);
+      n = Math.min(fine(n), have); if (!(n > 0)) { toast('Write how much you used'); return; }
+      x[k] = fine(have - n); if (yarn) db.used.push({ id: uid(), y: x.id, name: x.name, color: x.color, meters: x.meters, fiber: x.fiber, n, at: Date.now() });
+      save(); close(); render(); if (yarn) openShop(1); toast(`${x.name}: ${x[k] ? `${amount(kind, x)} left` : 'used up'}`);
     };
-    $('#t-all', el).onclick = () => take(have); $('form', el).onsubmit = (e) => { e.preventDefault(); take(Number(e.target.elements.n.value) || 0); };
+    $('#t-all', el).onclick = () => take(have); $('form', el).onsubmit = (e) => { e.preventDefault(); const f = e.target.elements; if (!f.left) { take(Number(f.n.value) || 0); return; } if (f.left.value === '') { toast('Write the grams you have left'); return; } if (Number(f.left.value) >= grams(x)) { toast(`You had ${grams(x)} g. What is left must be less`); return; } take(have - f.left.value / x.grams); };
   });
 }
 // Your own yarn shop. The last `fresh` entries were just used, so they fall into their shelves. `then` is what comes after.
@@ -316,7 +321,7 @@ function openShelf([kind, color]) {
   sheet(`<h2>${esc(kind)}, ${esc(color.toLowerCase())}</h2><p class="sub">${fmt(usedSum(list))} ${META.yarn.unit({}, usedSum(list))} used</p><div class="list">${list.map((u) => `<div class="card item"><span class="dot" style="background:${esc(u.color || '#d8c4a8')}"></span><span class="txt"><b>${esc(u.name)}</b><span>${fmt(u.n)} ${META.yarn.unit(u, u.n)}${u.from ? ` · ${esc(u.from)}` : ''}</span></span>${u.own ? `<button class="btn sm ghost" data-back="${u.id}">Put back</button>` : ''}</div>`).join('')}</div><button class="btn ghost block" id="shelf-x">Back to the shop</button>`, (el, close) => {
     $('#shelf-x', el).onclick = () => { close(); openShop(); };
     $$('[data-back]', el).forEach((b) => (b.onclick = () => {
-      const u = db.used.find((z) => z.id === b.dataset.back), y = db.yarn.find((z) => z.id === u.y); db.used = db.used.filter((z) => z !== u); if (y) y.skeins = round((Number(y.skeins) || 0) + u.n);
+      const u = db.used.find((z) => z.id === b.dataset.back), y = db.yarn.find((z) => z.id === u.y); db.used = db.used.filter((z) => z !== u); if (y) y.skeins = fine((Number(y.skeins) || 0) + u.n);
       save(); close(); render(); toast(y ? `${y.name} is back in your stash` : 'Removed from the shop'); openShop();
     }));
   });
@@ -333,6 +338,7 @@ function editStash(kind, x, preset) {
       form.addEventListener('input', (e) => { e.target.dataset.touched = 1; e.target.classList.remove('filled'); });
       if (kind !== 'yarn') return;
       yarnPicker(form);
+      const sk = form.elements.skeins, note = document.createElement('small'); sk.after(note); const weigh = () => { const g = (sk.value || 0) * (form.elements.grams.value || 0); note.textContent = g ? `${Math.round(g)} g in all` : ''; }; form.addEventListener('input', weigh); form.addEventListener('click', () => setTimeout(weigh)); weigh();
       const gotCode = (code) => {
         const known = !x && db.yarn.find((y) => y.barcode === code), info = db.codes[code];
         if (known) { close(); alreadyHave(known, code); return; }
@@ -385,9 +391,9 @@ function yarnPicker(form) {
   });
 }
 function alreadyHave(y, code) {
-  sheet(`<h2>You already have this</h2><div class="card item"><span class="dot" style="background:${esc(y.color)}"></span><span class="txt"><b>${esc(y.name)}</b><span>${fmt(y.skeins)} ${META.yarn.unit(y)} in your stash</span></span></div>
+  sheet(`<h2>You already have this</h2><div class="card item"><span class="dot" style="background:${esc(y.color)}"></span><span class="txt"><b>${esc(y.name)}</b><span>${esc(inFull(y))} in your stash</span></span></div>
     <button class="btn block" data-n="1">Add 1 skein</button><button class="btn ghost block" data-new>Add as another color or dye lot</button><button class="btn ghost block" data-see>Open it</button>`, (el, close) => {
-    $('[data-n]', el).onclick = () => { y.skeins = round((Number(y.skeins) || 0) + 1); save(); close(); render(); toast(`${y.name}: ${fmt(y.skeins)} ${META.yarn.unit(y)}`); };
+    $('[data-n]', el).onclick = () => { y.skeins = fine((Number(y.skeins) || 0) + 1); save(); close(); render(); toast(`${y.name}: ${amount('yarn', y)}`); };
     $('[data-new]', el).onclick = () => { close(); editStash('yarn', null, { ...(db.codes[code] || pickKeys(y)), barcode: code }); };
     $('[data-see]', el).onclick = () => { close(); editStash('yarn', y); };
   });
@@ -432,7 +438,7 @@ function match(pt) {
   if (need) {
     const c = db.yarn.filter((y) => (!pt.weight || y.weight === pt.weight) && y.meters > 0 && y.skeins > 0).map((y) => ({ y, m: y.meters * y.skeins })).sort((a, b) => a.m - b.m);
     const one = c.find((x) => x.m >= need), sum = c.reduce((s, x) => s + x.m, 0);
-    if (one) { best = one.y; msg.push(`You have enough ${one.y.name} (${fmt(one.m)} of ${fmt(need)} m)`); }
+    if (one) { best = one.y; msg.push(`You have enough ${one.y.name} (${grams(one.y) ? `${grams(one.y)} g, ` : ''}${fmt(Math.round(one.m))} m, and it takes ${fmt(need)} m)`); }
     else { ok = false; msg.push(sum >= need ? 'You have enough yarn in total, but not enough of any single one' : `You need ${fmt(need - sum)} m more ${pt.weight ? `${pt.weight} ` : ''}yarn`); }
   }
   if (fab) {
@@ -505,7 +511,7 @@ function editCounter(p, c) {
   });
 }
 function addUse(p) {
-  const free = ['yarn', 'mats'].flatMap((t) => db[t].filter((x) => !p.uses.some((u) => u.id === x.id)).map((x) => [`${t}:${x.id}`, `${x.name} (${fmt(x[META[t].amount])} ${META[t].unit(x)})`]));
+  const free = ['yarn', 'mats'].flatMap((t) => db[t].filter((x) => !p.uses.some((u) => u.id === x.id)).map((x) => [`${t}:${x.id}`, `${x.name} (${amount(t, x)})`]));
   if (!free.length) { toast('Add yarn or fabric to your stash first'); return; }
   formSheet({
     title: 'Add from stash', fields: [{ key: 'ref', label: 'Material', type: 'select', options: free }, { key: 'n', label: 'How much do you expect to use?', type: 'number', def: 1 }],
@@ -514,27 +520,46 @@ function addUse(p) {
 }
 function finish(p) {
   stopTimer(p); save();
-  const rows = p.uses.map((u, i) => { const x = stashItem(u); return x ? `<label class="field">${esc(x.name)}: used (${esc(META[u.t].unit(x))}, you have ${fmt(x[META[u.t].amount])})<input name="u${i}" type="number" min="0" step="any" inputmode="decimal" value="${u.n}"></label>` : ''; }).join('');
   sheet(`<h2>All done!</h2><p class="sub">${esc(p.name)}</p><form class="stack">
     <label class="attach" for="f-photo">${I.camera}<span id="ph-l">Add a photo of the result</span></label><input type="file" id="f-photo" accept="image/*" hidden>
-    ${rows ? `<p class="muted">This comes off your stash:</p>${rows}` : '<p class="muted">No materials are linked to this project, so your stash stays the same.</p>'}
+    ${p.uses.some(stashItem) ? '' : '<p class="muted">No materials are linked to this project, so your stash stays the same.</p>'}
     <button class="btn block">Finish project</button></form>`, (el, close) => {
     let file = null;
     $('#f-photo', el).onchange = (e) => { file = e.target.files[0] || file; if (file) $('#ph-l', el).textContent = file.name; };
-    $('form', el).onsubmit = async (e) => {
-      e.preventDefault(); $('.btn', e.target).disabled = true;
-      if (file) await addPhoto(p, file);
-      p.uses.forEach((u, i) => {
-        const x = stashItem(u), k = META[u.t].amount, v = Number(e.target.elements[`u${i}`]?.value) || 0; if (!x) return;
-        u.n = v; u.taken = Math.min(v, x[k]); x[k] = round(x[k] - u.taken); if (u.t === 'yarn') { u.color = x.color; u.meters = x.meters; u.fiber = x.fiber; }
-      });
-      p.status = 'Finished'; p.doneAt = Date.now(); save(); close(); render();
-      const fresh = p.uses.filter((u) => u.t === 'yarn' && u.taken > 0).length; if (fresh) openShop(fresh, () => summary(p)); else summary(p);
+    $('form', el).onsubmit = async (e) => { e.preventDefault(); $('.btn', e.target).disabled = true; if (file) await addPhoto(p, file); close(); if (p.uses.some(stashItem)) whatIsLeft(p); else finished(p); };
+  });
+}
+// used[i] = how much of material i went into the project
+function finished(p, used = []) {
+  p.uses.forEach((u, i) => { const x = stashItem(u); if (!x) return; const k = META[u.t].amount, have = Number(x[k]) || 0; u.n = used[i] ?? u.n; u.taken = Math.min(u.n, have); x[k] = fine(have - u.taken); if (u.t === 'yarn') { u.color = x.color; u.meters = x.meters; u.fiber = x.fiber; } });
+  p.status = 'Finished'; p.doneAt = Date.now(); save(); render();
+  const fresh = p.uses.filter((u) => u.t === 'yarn' && u.taken > 0).length; if (fresh) openShop(fresh, () => summary(p)); else summary(p);
+}
+// What is left is easy to weigh, what was used is not. So ask for that, in grams.
+function whatIsLeft(p) {
+  const list = p.uses.map((u, i) => ({ u, i, x: stashItem(u) })).filter(({ u, x }) => x && x[META[u.t].amount] > 0), yarn = list.some(({ u }) => u.t === 'yarn'); if (!list.length) { finished(p); return; }
+  sheet(`<h2>How much do you have left?</h2><p class="sub">${yarn ? 'Put it on a kitchen scale, with any full skeins too. Then you can see if there is enough of the color for a scrap yarn project.' : 'Then your stash stays right.'}</p><form class="stack" novalidate>${list.map(({ u, i, x }) => `<div class="left-r"><div class="item"><span class="dot" style="background:${esc(x.color || '')}"></span><span class="txt"><b>${esc(x.name)}</b><span>You had ${esc(u.t === 'yarn' ? inFull(x) : amount(u.t, x))}</span></span></div>
+      ${u.t === 'yarn' && !grams(x) ? `<label class="unit"><span>One full skein weighs</span><input name="g${i}" type="number" min="1" step="any" inputmode="decimal" placeholder="50"><span>g</span></label>` : ''}
+      <div class="unit"><input name="u${i}" type="number" min="0" step="any" inputmode="decimal" placeholder="0" aria-label="${esc(x.name)}: left"><span>${u.t === 'yarn' ? 'grams' : esc(META[u.t].unit(x))} left</span><button type="button" class="chip" data-none="${i}">Nothing left</button></div><small data-sum="${i}" role="status"></small></div>`).join('')}
+    <button class="btn block" type="submit">Save</button><button class="btn sm ghost block" type="button" id="later">I don't know, use my estimate</button></form>`, (el, close) => {
+    const f = $('form', el).elements;
+    // → the amount used, or a text that says what is wrong
+    const used = ({ u, i, x }) => {
+      const have = Number(x[META[u.t].amount]), v = f['u' + i].value; if (v === '') return `Write how much ${x.name} you have left`; if (Number(v) === 0) return have;
+      const per = u.t === 'yarn' ? Number(x.grams) || Number(f['g' + i]?.value) : 1; if (!per) return `Write what one full skein of ${x.name} weighs`;
+      const left = v / per; return left < 0 ? 'Write a number above 0' : left > have + 0.0001 ? `You had ${u.t === 'yarn' ? `${Math.round(have * per)} g` : amount(u.t, x)} of ${x.name}. Check the number` : fine(have - left);
+    };
+    const show = () => list.forEach((q) => { const n = used(q), t = $(`[data-sum="${q.i}"]`, el), per = Number(q.x.grams) || Number(f['g' + q.i]?.value); t.textContent = f['u' + q.i].value === '' ? '' : typeof n === 'string' ? n : q.u.t === 'yarn' ? `You used ${per ? `${Math.round(n * per)} g, ` : ''}${fmt(n)} ${META.yarn.unit(q.x, n)}` : `You used ${amount(q.u.t, q.x, n)}`; });
+    $('form', el).oninput = show; $$('[data-none]', el).forEach((b) => (b.onclick = () => { f['u' + b.dataset.none].value = 0; show(); }));
+    $('#later', el).onclick = () => { close(); finished(p); };
+    $('form', el).onsubmit = (e) => {
+      e.preventDefault(); const out = []; for (const q of list) { const n = used(q); if (typeof n === 'string') { toast(n); f['u' + q.i].focus(); return; } out[q.i] = n; }
+      for (const { i, x } of list) if (Number(f['g' + i]?.value) > 0) x.grams = f['g' + i].value * 1; close(); finished(p, out);
     };
   });
 }
 function reopen(p) { // materials go back, so they are never deducted twice
-  p.uses.forEach((u) => { const x = stashItem(u); if (x && u.taken) x[META[u.t].amount] = round(x[META[u.t].amount] + u.taken); delete u.taken; });
+  p.uses.forEach((u) => { const x = stashItem(u); if (x && u.taken) x[META[u.t].amount] = fine((Number(x[META[u.t].amount]) || 0) + u.taken); delete u.taken; });
   p.status = 'In progress'; delete p.doneAt; save(); render(); toast('Project reopened. The materials are back in your stash.');
 }
 async function summary(p) {
@@ -549,7 +574,7 @@ async function summary(p) {
   x.fillStyle = tint('--ink'); x.textAlign = 'center';
   let fs = 70; do { x.font = `600 ${fs}px Fredoka, sans-serif`; fs -= 4; } while (x.measureText(p.name).width > W - 140 && fs > 26);
   x.fillText(p.name, W / 2, 930);
-  const total = p.counters.reduce((s, k) => s + k.n, 0), used = p.uses.filter((u) => u.taken).map((u) => `${fmt(u.taken)} ${u.t === 'yarn' ? META.yarn.unit(u, u.taken) : stashItem(u)?.unit || ''} ${u.name}`);
+  const total = p.counters.reduce((s, k) => s + k.n, 0), used = p.uses.filter((u) => u.taken).map((u) => `${u.t === 'yarn' ? amount('yarn', stashItem(u) || u, u.taken) : `${fmt(u.taken)} ${stashItem(u)?.unit || ''}`} ${u.name}`);
   const stats = [[hours(spent(p)), 'spent'], [String(total), (`${UNIT[p.craft].toLowerCase()}s`)], [new Date(p.doneAt || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }), 'finished']];
   stats.forEach(([a, b], i) => { const cx = W / 2 + (i - 1) * 310; x.font = '600 46px Fredoka, sans-serif'; x.fillStyle = tint('--ink'); x.fillText(a, cx, 1040); x.font = '700 32px Nunito, sans-serif'; x.fillStyle = tint('--green'); x.fillText(b, cx, 1088); });
   x.font = '700 32px Nunito, sans-serif'; used.slice(0, 3).forEach((t, i) => x.fillText(t.length > 55 ? t.slice(0, 54) + '…' : t, W / 2, 1170 + i * 46));
@@ -587,7 +612,7 @@ function projectPage(p) {
       <div class="counter"><button class="minus" data-c="${c.id}" data-d="-1" aria-label="${esc(c.name)} minus 1" ${done ? 'disabled' : ''}>−</button><b>${c.n}</b><button data-c="${c.id}" data-d="1" aria-label="${esc(c.name)} plus 1" ${done ? 'disabled' : ''}>+</button></div>
       ${c.goal ? `<div class="bar"><i style="width:${Math.min(100, (c.n / c.goal) * 100)}%"></i></div>` : ''}</div>`).join('')}
     <div class="head"><h2>Materials</h2>${done ? '' : '<button class="btn sm" id="use">From stash</button>'}</div>
-    ${p.uses.length ? `<div class="list">${p.uses.map((u, i) => { const x = stashItem(u); return `<div class="card item"><span class="dot" style="background:${esc(x?.color || '#ccc')}"></span><span class="txt"><b>${esc(x?.name || u.name)}</b><span>${done ? 'used' : 'using'} ${fmt(done ? u.taken ?? u.n : u.n)} ${x ? esc(META[u.t].unit(x, done ? u.taken ?? u.n : u.n)) : ''}${x ? ` · ${fmt(x[META[u.t].amount])} in stash` : ' · removed from stash'}</span></span>${done ? '' : `<button class="x" data-ru="${i}" aria-label="Remove">${I.close}</button>`}</div>`; }).join('')}</div>` : `<p class="muted">${esc(p.yarn || 'Link yarn or fabric and it comes off your stash when you finish.')}</p>`}
+    ${p.uses.length ? `<div class="list">${p.uses.map((u, i) => { const x = stashItem(u); return `<div class="card item"><span class="dot" style="background:${esc(x?.color || '#ccc')}"></span><span class="txt"><b>${esc(x?.name || u.name)}</b><span>${done ? 'used' : 'using'} ${x ? esc(amount(u.t, x, done ? u.taken ?? u.n : u.n)) : fmt(done ? u.taken ?? u.n : u.n)}${x ? ` · ${esc(amount(u.t, x))} in stash` : ' · removed from stash'}</span></span>${done ? '' : `<button class="x" data-ru="${i}" aria-label="Remove">${I.close}</button>`}</div>`; }).join('')}</div>` : `<p class="muted">${esc(p.yarn || 'Link yarn or fabric and it comes off your stash when you finish.')}</p>`}
     <div class="head"><h2>How to wash it</h2><button class="btn sm ghost" id="care">Edit</button></div>${careCard(p)}
     <div class="head"><h2>Photos</h2><label class="btn sm" for="ph">Add photo</label><input type="file" id="ph" accept="image/*" hidden></div>
     <div class="grid3">${p.photos.map((id) => `<button data-ph="${id}" aria-label="View photo"></button>`).join('')}</div>
@@ -854,11 +879,17 @@ function patternPage(p) {
     ${p.thumb ? `<img class="bigcover" src="${p.thumb}" alt="">` : ''}
     <div><h1>${esc(p.name)}</h1><p class="sub">${esc([p.designer, p.kind, p.level !== 'Unspecified' && p.level].filter(Boolean).join(' · '))}</p></div>
     <div class="card fit ${m ? (m.ok ? 'yes' : 'nope') : ''}">${m ? `<b>${m.ok ? 'You can make this now' : 'Not enough in your stash'}</b><span>${esc(m.text)}.</span>` : '<b>Does your stash cover it?</b><span>Edit the pattern and enter meters of yarn or fabric, and the app will check.</span>'}</div>
+    ${db.yarn.some((y) => grams(y)) ? `<div class="card scrap"><b>Do I have enough of the color?</b><label class="unit"><input id="need" type="number" min="0" step="any" inputmode="decimal" value="${esc(p.need || '')}" placeholder="30"><span>grams needed of one color</span></label><div class="list" id="need-l"></div></div>` : ''}
     <button class="btn hot block" id="start">Start project</button>
     <div class="two"><button class="btn sm" id="guide">Open guide</button><button class="btn sm ghost" id="queue">${p.queue ? 'In queue ✓' : 'Want to make'}</button></div>
     <div class="two">${p.pdf ? '<button class="btn sm ghost" id="pdf">View PDF</button>' : ''}<button class="btn sm ghost" id="chart">${I.ruler}${chartOf(p) ? `Chart: row ${chartOf(p).row} of ${chartOf(p).rows} · repeat ${chartOf(p).rep}` : 'Chart ruler'}</button></div>
     ${rows.length ? `<dl class="card facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
     ${link ? `<a class="btn sm ghost" href="${esc(link)}" target="_blank" rel="noopener">Open link</a>` : ''}</div>`;
+  const enough = () => { // without a number the meters of the pattern decide
+    const list = db.yarn.filter((y) => grams(y) && (!p.weight || !y.weight || y.weight === p.weight)).map((y) => ({ y, g: grams(y), need: p.need || (p.meters && y.meters ? Math.ceil((p.meters / y.meters) * y.grams) : 0) })).filter((q) => q.need).sort((a, b) => (b.g >= b.need) - (a.g >= a.need) || a.g - b.g);
+    $('#need-l').innerHTML = list.length ? list.slice(0, 12).map(({ y, g, need }) => `<div class="item"><span class="dot" style="background:${esc(y.color)}"></span><span class="txt"><b>${esc(y.name)}</b><span>${g} g left</span></span><span class="pill ${g >= need ? '' : 'wip'}">${g >= need ? 'Enough' : `${need - g} g short`}</span></div>`).join('') : `<p class="muted">${p.need || p.meters ? `No ${esc(p.weight || '')} yarn in your stash.` : 'Write how much one color takes, and see which of your yarns are enough.'}</p>`;
+  };
+  if ($('#need')) { enough(); $('#need').oninput = (e) => { p.need = Number(e.target.value) || 0; save(); enough(); }; }
   $('#back').onclick = () => go(tab); $('#edit').onclick = () => editPattern(p);
   $('#guide').onclick = () => openGuide(p); if ($('#pdf')) $('#pdf').onclick = () => openPdf(p);
   $('#chart').onclick = () => openChart(p, p);
@@ -942,7 +973,7 @@ const screens = {
 
   stash() {
     const k = ui.stash, M = META[k], list = sorted(db[k]);
-    const row = (x) => `<button class="card item" data-id="${x.id}"><span class="dot" style="background:${esc(x.color)}"></span><span class="txt"><b>${esc(x.name)}</b><span>${esc((k === 'yarn' ? [x.brand, x.weight, x.meters ? `${x.meters} m` : '', x.care?.wash === 'hand' ? 'hand wash' : ''] : [x.kind, x.size]).filter(Boolean).join(' · '))}</span></span>${M.amount ? `<span class="pill ${x[M.amount] > 0 ? 'idle' : 'wip'}">${x[M.amount] > 0 ? `${fmt(x[M.amount])} ${esc(M.unit(x))}` : 'Used up'}</span>` : ''}</button>`, left = list.filter((x) => !M.amount || x[M.amount] > 0), gone = list.filter((x) => !left.includes(x));
+    const row = (x) => `<button class="card item" data-id="${x.id}"><span class="dot" style="background:${esc(x.color)}"></span><span class="txt"><b>${esc(x.name)}</b><span>${esc((k === 'yarn' ? [x.brand, x.weight, x.meters ? `${x.meters} m` : '', x.care?.wash === 'hand' ? 'hand wash' : ''] : [x.kind, x.size]).filter(Boolean).join(' · '))}</span></span>${M.amount ? `<span class="pill ${x[M.amount] > 0 ? 'idle' : 'wip'}">${x[M.amount] > 0 ? esc(amount(k, x)) : 'Used up'}</span>` : ''}</button>`, left = list.filter((x) => !M.amount || x[M.amount] > 0), gone = list.filter((x) => !left.includes(x));
     const skeins = db.yarn.reduce((s, y) => s + (Number(y.skeins) || 0), 0), meters = db.yarn.reduce((s, y) => s + (y.skeins * y.meters || 0), 0);
     view.innerHTML = `<div class="page">
       <div class="head"><h1>${M.title}</h1><button class="round" id="add" aria-label="Add">${I.plus}</button></div>
