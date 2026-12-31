@@ -201,7 +201,7 @@ const META = {
 };
 const STASH_FIELDS = {
   yarn: [
-    { key: 'name', label: 'Name', ph: 'Soft merino', req: true }, { key: 'brand', label: 'Brand', ph: 'Who makes it?' },
+    { key: 'name', label: 'Name', ph: 'Search or type, for example Air', req: true }, { key: 'brand', label: 'Brand', ph: 'Who makes it?' },
     { key: 'color', label: 'Color', type: 'color', def: '#68b9ad', half: true }, { key: 'skeins', label: 'Skeins', type: 'number', def: 1, half: true },
     { key: 'weight', label: 'Weight', type: 'select', options: WEIGHTS, def: 'DK', half: true }, { key: 'meters', label: 'Meters per skein', type: 'number', half: true },
     { key: 'grams', label: 'Grams per skein', type: 'number', half: true }, { key: 'needles', label: 'Needles', ph: '4 mm', half: true },
@@ -332,6 +332,7 @@ function editStash(kind, x, preset) {
       const form = $('form', el); if (x) form.dataset.old = 1; if ($('#take', el)) $('#take', el).onclick = () => { close(); takeOut(kind, x); };
       form.addEventListener('input', (e) => { e.target.dataset.touched = 1; e.target.classList.remove('filled'); });
       if (kind !== 'yarn') return;
+      yarnPicker(form);
       const gotCode = (code) => {
         const known = !x && db.yarn.find((y) => y.barcode === code), info = db.codes[code];
         if (known) { close(); alreadyHave(known, code); return; }
@@ -357,6 +358,30 @@ function editStash(kind, x, preset) {
     },
     onSave: (o) => { if (o.barcode !== undefined) { o.barcode = o.barcode.replace(/\D/g, ''); if (o.barcode.length === 12) o.barcode = '0' + o.barcode; if (o.barcode) db.codes[o.barcode] = pickKeys(o); } if (x) Object.assign(x, o); else db[kind].push({ id: uid(), at: Date.now(), ...o }); toast('Saved'); },
     onDelete: x ? () => { for (const p of db.projects) for (const u of p.uses) if (u.id === x.id) u.care = x.care; db[kind] = db[kind].filter((y) => y !== x); } : null, // projects keep the washing advice
+  });
+}
+// Choose the yarn by name and everything except the color is filled in.
+function yarnPicker(form) {
+  const name = form.elements.name, box = document.createElement('div'), old = !!form.dataset.old; box.className = 'found'; box.hidden = true; name.closest('.field').after(box); name.setAttribute('aria-controls', 'found'); box.id = 'found';
+  import('./yarns.js').then(({ findYarn }) => {
+    let list = [], done = '';
+    const show = () => {
+      if (old && !name.dataset.touched) return; if (name.value === done && done) return;
+      list = findYarn(name.value, [...db.yarn, ...Object.values(db.codes)].map(pickKeys)); box.hidden = !list.length; box.className = 'found';
+      box.innerHTML = list.map((y, i) => `<button type="button" data-y="${i}"><b>${esc(y.name)}</b><span>${esc([y.brand, y.fiber, y.meters && `${fmt(y.meters)}\u00a0m`].filter(Boolean).join(' · '))}${y.own ? ' · your own' : ''}</span></button>`).join(''); box.scrollTop = 0;
+    };
+    name.addEventListener('focus', show); name.addEventListener('input', () => { done = ''; show(); });
+    name.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !box.hidden) { box.hidden = true; e.stopPropagation(); } });
+    form.addEventListener('focusin', (e) => { if (e.target !== name && !box.contains(e.target) && box.className === 'found') box.hidden = true; });
+    box.onclick = (e) => {
+      const y = list[e.target.closest('[data-y]')?.dataset.y]; if (!y) return;
+      for (const k of CODE_KEYS) { const i = form.elements[k]; if (k === 'care' || k === 'shade' || !i) continue; i.value = k === 'gauge' ? stitches(y[k]) : y[k] || (k === 'weight' ? i.value : ''); i.classList.toggle('filled', !!y[k]); i.dataset.filled = 1; delete i.dataset.touched; }
+      for (const k in CARE) form.elements['care_' + k].value = ''; const c = y.care || careForFiber(y.fiber); if (c) { putCare(form, c); if (!c.guess) $('[data-care-note]', form).textContent = 'From the maker. Check your label.'; }
+      done = name.value; name.blur(); box.className = 'found picked'; box.innerHTML = `<p role="status">${esc([y.brand, y.name].filter(Boolean).join(' '))} is filled in. Now only the color is missing.</p><button type="button" class="btn sm block">${I.camera}Scan the color</button>`;
+      $('button', box).onclick = (ev) => { ev.stopPropagation(); $('[data-aim=color]', form).click(); };
+      form.elements.color.addEventListener('input', () => { if (box.className !== 'found') box.hidden = true; }, { once: true });
+    };
+    if (document.activeElement === name) show();
   });
 }
 function alreadyHave(y, code) {

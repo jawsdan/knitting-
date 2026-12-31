@@ -1,4 +1,5 @@
 // Turns the text on a yarn label into form fields. Fixed rules, several languages, no network calls.
+import { YARNS } from './yarns.js';
 const FIBERS = [
   ['superwash wool', 'superwash[ -]*(?:wool|ull|uld|merino\\w*)'], ['merino wool', 'merino\\w*(?:[ -]*(?:wool|ull|uld|wolle))?'], ['baby alpaca', 'baby[ -]*al[pk]a[ck]+a'], ['alpaca', 'al[pk]a[ck]+a'], ['mohair', '(?:kid[ -]*)?mohair'],
   ['wool', '(?:virgin |pure |new |norsk |lambs)?(?:wool|ull|uld|wolle|schurwolle|laine|lana|villa)'], ['cashmere', '[ck]a[sc]h?[ck]?mere?|kasjmir|kaschmir'], ['silk', 'silk|silke|seide|soie|seta'], ['cotton', '(?:organic |mercerized )?cotton|bomull|bomuld|baumwolle|coton|cotone'],
@@ -9,7 +10,7 @@ const BRANDS = ['Sandnes Garn', 'Drops', 'Garnstudio', 'Rauma', 'Dale Garn', 'Hi
 const ALIAS = [['Viking Garn', /viking of norway/i], ['Drops', /garn ?studio|drops design/i], ['Sandnes Garn', /san?dnes ?[gc]arn/i]];
 const MAKER = { 7071723: 'Drops', 7039560: 'Sandnes Garn', 7071281: 'Viking Garn' };
 // Names printed in handwriting are hard to read. When every word of one is found and weight and length agree, use it. [name, grams, metres]
-const KNOWN = { Drops: [['Brushed Alpaca Silk', 25, 140], ['Kid-Silk', 25, 210], ['Baby Merino', 50, 175], ['Merino Extra Fine', 50, 105], ['Big Merino', 50, 75], ['Cotton Merino', 50, 110], ['Cotton Light', 50, 105], ['Nepal', 50, 75], ['Karisma', 50, 100], ['Lima', 50, 100], ['Alpaca', 50, 167], ['Air', 50, 150], ['Safran', 50, 160], ['Fabel', 50, 205], ['Flora', 50, 210], ['Nord', 50, 170], ['Paris', 50, 75]] };
+const known = (brand) => YARNS.filter((y) => y.brand === brand).map((y) => [y.name, y.grams, y.meters]);
 export const makerOf = (code) => MAKER[String(code || '').slice(0, 7)] || '';
 const num = (s) => Number(String(s).replace(',', '.'));
 export const bare = (s) => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
@@ -85,8 +86,8 @@ export function parseLabel(lines) {
   // the name stands out: ordinary lines are never clearly larger than the rest
   const usual = lines.filter((l) => l.text.length > 4).map((l) => l.size).sort((a, b) => a - b), mid = usual[usual.length >> 1] || 0;
   if (cand[0] && (cand[0].size > mid * 1.25 || lines.length < 5)) { out.name = nice(cand[0]); out.sure = (cand[0].conf ?? 100) * Math.min(2, cand[0].size / (mid || 1)); }
-  const known = (KNOWN[brand] || []).filter(([n, g, m]) => out.grams === g && out.meters === m && n.split(/[ -]/).every((q) => new RegExp(`\\b${q}\\b`, 'i').test(text))).sort((a, b) => b[0].length - a[0].length)[0];
-  if (known) { out.name = known[0]; out.sure = 999; }
+  const sure = known(brand).filter(([n, g, m]) => out.grams === g && out.meters === m && n.split(/[ -]/).every((q) => new RegExp(`\\b${q}\\b`, 'i').test(text))).sort((a, b) => b[0].length - a[0].length)[0];
+  if (sure) { out.name = sure[0]; out.sure = 999; }
   // no known maker: a smaller line right above or below the name is usually the brand
   if (!brand && out.name && cand[1]) { const i = lines.indexOf(cand[0]), near = [lines[i - 1], lines[i + 1]].find((l) => cand.includes(l) && l.text.replace(/\W/g, '').length > 3); if (near) { brand = nice(near); out.maybe = true; } }
   if (brand) out.brand = brand;
