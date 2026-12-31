@@ -24,7 +24,7 @@ export async function cover(buf) {
 }
 
 // Fills `box` with one placeholder per page; pages are drawn as they scroll near and freed when far away.
-export async function view(buf, box, onPick) {
+export async function view(buf, box, onPick, saved) {
   const doc = await load(buf);
   const first = (await doc.getPage(1)).getViewport({ scale: 1 });
   const px = () => Math.min(2000, box.clientWidth * Math.min(devicePixelRatio || 1, 2) * 1.5);
@@ -44,7 +44,8 @@ export async function view(buf, box, onPick) {
     el.className = 'pg'; el.dataset.n = n; el.style.aspectRatio = `${first.width} / ${first.height}`;
     box.append(el); io.observe(el);
   }
-  let spots = null;
+  const count = (all) => { let at = 0; for (const s of all) { s.at = at; at += s.key.length; } return all; };
+  let spots = saved?.length ? count(saved.map((s) => ({ ...s, key: plain(s.t) }))) : null; // pages that are pictures were read before
   const read = async () => {
     if (spots) return spots; const all = [];
     for (let n = 1; n <= doc.numPages; n++) {
@@ -54,7 +55,7 @@ export async function view(buf, box, onPick) {
         all.push({ n, key: plain(it.str), x0: Math.min(r[0], r[2]) / vp.width, x1: Math.max(r[0], r[2]) / vp.width, y0: Math.min(r[1], r[3]) / vp.height, y1: Math.max(r[1], r[3]) / vp.height });
       }
     }
-    let at = 0; for (const s of all) { s.at = at; at += s.key.length; } return (spots = all);
+    return (spots = count(all));
   };
   // finds every step in the text of the pages, in order, so repeated lines are told apart
   let starts = [];
@@ -74,6 +75,20 @@ export async function view(buf, box, onPick) {
   return { place, mark, pages: doc.numPages, close: () => { io.disconnect(); doc.destroy(); } };
 }
 
+// Reads a PDF whose pages are pictures. Takes some seconds per page. note(page, pages) tells how far it is and can return false to stop.
+export async function readPictures(buf, note) {
+  const doc = await load(buf); let r;
+  try {
+    const { mend, language } = await import('./guide.js'); r = await (await import('./scan.js')).pageReader(); const pages = [], spots = [];
+    for (let n = 1, sure = false; n <= doc.numPages; n++) {
+      if (note(n, doc.numPages) === false) return null;
+      const c = await draw(await doc.getPage(n), 1700), lines = (await r.page(c)).map((l) => ({ ...l, n, t: mend(l.t) })); c.width = 0;
+      if (!sure && lines.length > 12) { sure = true; if (language(lines.map((l) => l.t).join(' ')) === 'en') { await r.english(); pages.length = spots.length = 0; n = 0; continue; } } // an English pattern: start again with the English model
+      pages.push(lines.map((l) => l.t).join('\n')); spots.push(...lines);
+    }
+    return { text: pages.join('\n\f'), spots };
+  } finally { r?.close(); doc.destroy(); }
+}
 // The text of the PDF, line by line. Empty for scanned PDFs.
 export async function text(buf) {
   const doc = await load(buf);

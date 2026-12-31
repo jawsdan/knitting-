@@ -35,6 +35,17 @@ export async function startCamera(video, found) {
   return stop;
 }
 
+// Reads whole pages of a pattern. Norwegian first; the two models mixed read "ø" wrong, so english() changes over. page(canvas) returns the printed lines and where they are, 0..1.
+export async function pageReader() {
+  const T = await import('../vendor/scan/tesseract.esm.min.js'), w = await (T.createWorker || T.default.createWorker)('nor', 1, { workerPath: at('worker.min.js'), corePath: at('tesseract-core-simd-lstm.wasm.js'), langPath: at('').replace(/\/$/, ''), workerBlobURL: false, cacheMethod: 'none' });
+  const set = () => w.setParameters({ tessedit_pageseg_mode: '4', user_defined_dpi: '200' }); await set();
+  return {
+    english: async () => { await w.reinitialize('eng', 1); await set(); },
+    page: async (c) => { const { data } = await w.recognize(c, {}, { blocks: true, text: false }); return (data.blocks || []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines)).filter((l) => l.confidence > 40 && l.text.trim()).map((l) => ({ t: l.text.trim(), x0: l.bbox.x0 / c.width, x1: l.bbox.x1 / c.width, y0: l.bbox.y0 / c.height, y1: l.bbox.y1 / c.height })); },
+    close: () => w.terminate(),
+  };
+}
+
 let worker;
 const ocr = () => (worker ||= import('../vendor/scan/tesseract.esm.min.js').then(async (T) => {
   const w = await (T.createWorker || T.default.createWorker)('eng', 1, { workerPath: at('worker.min.js'), corePath: at('tesseract-core-simd-lstm.wasm.js'), langPath: at('').replace(/\/$/, ''), workerBlobURL: false, cacheMethod: 'none' });

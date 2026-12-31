@@ -315,9 +315,9 @@ function toggleTimer(p) {
 // The row counter and the place in the pattern move together. plan = rows per step (-1 = heading, 0 = unknown).
 function moveGuide(g, d) {
   const next = (i, by) => { do i += by; while (g.plan[i] === -1); return i; };
-  if (d > 0) { g.row = (g.row || 0) + d; if (g.plan[g.step] > 0 && g.row >= g.plan[g.step]) { const n = next(g.step, 1); if (g.plan[n] !== undefined) { g.step = n; g.row = 0; } else g.row = g.plan[g.step]; } }
+  if (d > 0) { while (g.plan[g.step] === -3 && g.plan[next(g.step, 1)] !== undefined) { g.step = next(g.step, 1); g.row = 0; } g.row = (g.row || 0) + d; if (g.plan[g.step] > 0 && g.row >= g.plan[g.step]) { const n = next(g.step, 1); if (g.plan[n] !== undefined) { g.step = n; g.row = 0; } else g.row = g.plan[g.step]; } }
   else if (g.row > 0) g.row--;
-  else { const n = next(g.step, -1); if (g.plan[n] > 0) { g.step = n; g.row = g.plan[n] - 1; } }
+  else { let n = next(g.step, -1); while (g.plan[n] === -3) n = next(n, -1); if (g.plan[n] > 0) { g.step = n; g.row = g.plan[n] - 1; } }
 }
 function count(p, c, d) {
   const to = Math.max(0, c.n + d); if (to === c.n) return;
@@ -511,14 +511,15 @@ async function openPdf(p, buf, at, ch) {
     if (ch?.img) { const im = await loadImage(buf); im.alt = 'Chart'; box.innerHTML = '<div class="pg" data-n="1"></div>'; box.firstChild.append(im); await toggle(true); return; }
     const { view: show } = await import('./pdf.js');
     box.innerHTML = '';
-    handle = await show(buf, box, at?.g && ((i) => { if (at.steps[i].head) return; at.g.step = i; at.g.row = 0; at.moved(); handle.mark(i); toast('Marked. You are here now'); }));
+    const spots = at?.g && p.id && await fileGet(spotKey(p.id)).catch(() => null);
+    handle = await show(buf, box, at?.g && ((i) => { if (at.steps[i].head) return; if (at.g.plan[i] === -1) { toast('This row is counted where the pattern says to work it'); return; } at.g.step = i; at.g.row = 0; at.moved(); handle.mark(i); toast('Marked. You are here now'); }), spots ? JSON.parse(spots) : null);
     if (!el.isConnected) { handle.close(); return; }
     if (ch) { await toggle(true); return; }
     if (at?.g) { zoom = 1.5; box.style.setProperty('--z', zoom); await handle.place(at.steps.map((s) => s.t)); toast(await handle.mark(at.g.step, true) ? 'You are here. Tap a line to move the marker' : 'Your place was not found in the PDF. Tap a line to mark it'); }
   } catch { box.innerHTML = '<p class="sub">This PDF could not be opened.</p>'; }
 }
 
-const textKey = (id) => id + ':text';
+const textKey = (id) => id + ':text', spotKey = (id) => id + ':spots';
 async function patternText(pt) {
   const t = await fileGet(textKey(pt.id)).catch(() => null); if (t) return t;
   const buf = pt.pdf && await fileGet(pt.id).catch(() => null); if (!buf) return '';
@@ -526,26 +527,41 @@ async function patternText(pt) {
   if (s.trim().length > 80) { await filePut(textKey(pt.id), s).catch(() => {}); return s; }
   return '';
 }
+// Pages that are pictures: read them on the phone, once, and keep the text and where each line is.
+async function readScan(id, buf, note) {
+  const r = await (await import('./pdf.js')).readPictures(buf, note); if (!r || r.text.replace(/\s/g, '').length < 80) return r && '';
+  if (id) { await filePut(textKey(id), r.text); await filePut(spotKey(id), JSON.stringify(r.spots)); } return id ? r.text : r;
+}
 // The pattern cut into steps. Kept in memory, so the project page can show your place at once.
 const read = new Map();
 async function patternSteps(pt) {
   const G = await import('./guide.js'), text = await patternText(pt).catch(() => ''), old = read.get(pt.id); if (!text) return null;
   if (old?.text === text && old.own === pt.sizes) return old;
   let sizes = G.parseSizes(pt.sizes); if (!sizes.length) sizes = G.findSizes(text);
-  const r = { G, text, own: pt.sizes, sizes, steps: G.splitSteps(text), lang: G.language(text) }; read.set(pt.id, r); return r;
+  const r = { G, text, own: pt.sizes, sizes, steps: G.splitSteps(text), lang: G.language(text), words: G.ownWords(text), plans: {} }; read.set(pt.id, r); return r;
 }
 const forSize = (r, t, size) => r.G.pickSize(t, r.sizes.length, size).map((x) => x.t).join('');
+const planFor = (r, size) => (r.plans[size] ||= r.G.plan(r.steps, r.sizes, size));
+// Puts the saved place in step with how the pattern is read now.
+function syncGuide(r, g) {
+  if (g.size >= r.sizes.length) g.size = 0; const { steps } = r, same = (i) => steps[i]?.t.startsWith(g.t); let moved = false;
+  if (g.t && !same(g.step)) { let best = -1; steps.forEach((_, i) => { if (same(i) && (best < 0 || Math.abs(i - g.step) < Math.abs(best - g.step))) best = i; }); if (best >= 0) g.step = best; else moved = true; }
+  else if (!g.t && g.of && g.of !== steps.length) moved = true;
+  const plan = planFor(r, g.size); g.plan = plan.map((x) => (x.note ? -3 : x.rows)); g.step = Math.min(g.step, steps.length - 1); g.of = steps.length;
+  let i = g.step; while (g.plan[i] === -1 && i < steps.length - 1) i++; if (g.plan[i] === -1) while (i > 0 && g.plan[i] === -1) i--; if (i !== g.step) { g.step = i; g.row = 0; } g.t = steps[i].t.slice(0, 50); return moved;
+}
 // Your place in words: section, step, row and what this row says.
 function placeOf(r, g) {
-  const own = r.steps.filter((s) => !s.head), s = r.steps[g.step]; if (!s) return null;
-  const t = forSize(r, s.t, g.size), info = r.G.rowsIn(t), row = Math.min(g.row || 0, info.rows ? info.rows - 1 : Infinity);
-  const nth = info.len ? (row % info.len) + 1 : 0, from = info.from && info.len ? info.from + nth - 1 : 0, say = from ? r.G.rowText(r.steps, g.step, from) : '';
+  const plan = planFor(r, g.size), own = r.steps.filter((s, i) => !s.head && !plan[i].skip), s = r.steps[g.step]; if (!s) return null;
+  const t = forSize(r, s.t, g.size), info = plan[g.step], row = Math.min(g.row || 0, info.rows ? info.rows - 1 : Infinity);
+  const at = row + (info.start ? info.start - 1 : 0), nth = info.len ? (at % info.len) + 1 : 0, turns = info.times || (info.len && !info.open ? Math.round(info.rows / info.len) : 0);
+  const from = info.from && info.len ? info.from + nth - 1 : 0, n = from || (info.own ? info.from + row : 0), text = n ? r.G.rowText(r.steps, info.own ? g.step + 1 : g.step, n) : '', say = text === s.t ? '' : text; // an own row only when it points to another one
   return { t, info, row, section: r.G.sectionOf(r.steps, g.step), no: own.indexOf(s) + 1, of: own.length,
-    rows: info.rows > 1 ? `Row ${row + 1} of ${info.rows} in this step` : '', turn: info.len ? `${info.len > 1 ? `Repeat ${Math.floor(row / info.len) + 1} of ${Math.round(info.rows / info.len)}` : ''}` : '', now: say && `${forSize(r, say, g.size)}` };
+    rows: info.rows > 1 ? `Row ${row + 1} of ${info.rows} in this step` : info.open ? `Row ${row + 1}. Go on until the measurement is right` : '', turn: info.len > 1 && (turns !== 1 || info.open) ? (info.times && at >= info.len * info.times ? `All ${info.times} done` : `Repeat ${Math.floor(at / info.len) + 1}${turns ? ` of ${turns}` : ''}${info.from ? '' : ` · row ${nth} of ${info.len}`}`) : '', now: say && `${forSize(r, say, g.size)}` };
 }
 async function hereCard(pt, p) {
-  const r = await patternSteps(pt), el = $('#here'), w = r && el && placeOf(r, p.guide); if (!w || ui.open !== p.id) return;
-  el.innerHTML = `<b>${esc([w.section, `Step ${w.no} of ${w.of}`].filter(Boolean).join(' · '))}</b><span class="here-t">${esc(w.t)}</span>${w.rows ? `<span class="muted">${esc([w.rows, w.turn].filter(Boolean).join(' · '))}</span><span class="bar"><i style="width:${(w.row / w.info.rows) * 100}%"></i></span>` : ''}${w.now ? `<span class="here-t"><b>Now:</b> ${esc(w.now)}</span>` : ''}`; el.hidden = false;
+  const r = await patternSteps(pt), el = $('#here'); if (r && p.guide) syncGuide(r, p.guide); const w = r && el && placeOf(r, p.guide); if (!w || ui.open !== p.id) return;
+  el.innerHTML = `<b>${esc([w.section, `Step ${w.no} of ${w.of}`].filter(Boolean).join(' · '))}</b><span class="here-t">${esc(w.t)}</span>${w.rows || w.turn ? `<span class="muted">${esc([w.rows, w.turn].filter(Boolean).join(' · '))}</span>${w.info.rows ? `<span class="bar"><i style="width:${(w.row / w.info.rows) * 100}%"></i></span>` : ''}` : ''}${w.now ? `<span class="here-t"><b>Now:</b> ${esc(w.now)}</span>` : ''}`; el.hidden = false;
 }
 
 // The guide: one step at a time, with the numbers for your size and abbreviations explained.
@@ -557,30 +573,34 @@ async function openGuide(pt, project) {
   const paste = () => {
     el.innerHTML = `${head}<div class="pages pad"><h2>Paste the pattern</h2><p class="muted">${pt.pdf ? 'No text found in the PDF. It is probably scanned or made of images. Paste the text here to use the guide.' : 'This pattern has no PDF. Paste or type the text here.'}</p><textarea id="g-text" rows="14">${esc(text)}</textarea><button class="btn block" data-save>Make guide</button></div>`;
   };
-  if (!text) paste();
   let steps, lang, sizes, g;
-  const replan = () => { g.plan = steps.map((s) => (s.head ? -1 : G.rowsIn(forSize(r, s.t, g.size)).rows)); };
+  if (!text) { const buf = pt.pdf && await fileGet(pt.id).catch(() => null); if (!buf) paste(); else scan(buf); }
+  async function scan(buf) { // the pages are pictures
+    el.innerHTML = `${head}<div class="pages pad"><h2>Reading the pages</h2><p class="muted">This PDF is made of pictures, so your phone reads the letters. It takes a little while, and only the first time. Nothing is sent anywhere.</p><p id="g-read" role="status"></p><div class="bar"><i style="width:0"></i></div><button class="link" data-edit>Paste the text instead</button></div>`;
+    let ok = ''; try { ok = await readScan(pt.id, buf, (n, of) => { const s = $('#g-read', el); if (!s) return false; s.textContent = `Page ${n} of ${of}`; $('.pages .bar i', el).style.width = `${((n - 1) / of) * 100}%`; }); } catch { /* offered to paste below */ }
+    if (!$('#g-read', el)) return; if (ok) { text = ok; start(); } else paste();
+  }
   const start = async () => {
     r = await patternSteps(pt); if (!r) { paste(); return; } ({ G, steps, lang, sizes } = r);
     g = holder.guide ||= { step: G.firstStep(steps), row: 0, size: 0 };
-    g.step = Math.min(g.step, Math.max(0, steps.length - 1)); g.of = steps.length; if (g.size >= sizes.length) g.size = 0; replan();
-    if (steps[g.step]?.head && g.step < steps.length - 1) g.step++;
+    if (syncGuide(r, g)) toast('The guide reads this pattern better now. Check that your place is right');
     save(); paint(true);
   };
   const paint = (jump) => {
-    const c = project?.counters[0], w = placeOf(r, g), heads = steps.map((s, i) => [s, i]).filter(([s]) => s.head), part = (t) => G.pickSize(t, sizes.length, g.size).map((x) => (x.hit ? `<mark>${esc(x.t)}</mark>` : esc(x.t))).join('');
+    g.t = steps[g.step].t.slice(0, 50); const plan = planFor(r, g.size), c = project?.counters[0], w = placeOf(r, g), heads = steps.map((s, i) => [s, i]).filter(([s]) => s.head), part = (t) => G.pickSize(t, sizes.length, g.size).map((x) => (x.hit ? `<mark>${esc(x.t)}</mark>` : esc(x.t))).join('');
     const top = $('.pages', el)?.scrollTop || 0;
     el.innerHTML = `${head}<div class="g-bar"><p class="g-where"><b>${esc(w.section || 'Pattern')}</b> · step ${w.no} of ${w.of}${heads.length > 1 ? `<select data-jump aria-label="Go to a section"><option value="">Go to…</option>${heads.map(([s, i]) => `<option value="${i}">${esc(s.t)}</option>`).join('')}</select>` : ''}</p><div class="bar"><i style="width:${(w.no / w.of) * 100}%"></i></div>
-      ${sizes.length ? `<div class="scroller">${sizes.map((s, i) => `<button class="chip ${i === g.size ? 'on' : ''}" data-size="${i}">${esc(s)}</button>`).join('')}</div>` : '<button class="link" data-sizes>No sizes found. Add them yourself</button>'}</div>
+      ${sizes.length ? `<div class="scroller">${sizes.map((s, i) => `<button class="chip ${i === g.size ? 'on' : ''}" data-size="${i}">${esc(s)}</button>`).join('')}</div>` : G.ONE_SIZE.test(text) || (pt.craft || 'Knitting') !== 'Knitting' ? '' : '<button class="link" data-sizes>No sizes found. Add them yourself</button>'}</div>
       <div class="pages pad">${steps.map((s, i) => {
         if (s.head) return `<h3 class="g-head">${esc(s.t)}</h3>`;
-        const cur = i === g.step, body = part(s.t), ex = cur ? G.explain(s.t, pt.craft || 'Knitting', lang) : [];
-        return `<div class="step ${cur ? 'cur' : i < g.step ? 'past' : ''}" data-i="${i}" role="button" tabindex="0"><p>${body}</p>${cur && w.rows ? `<div class="g-rows"><b>${esc(w.rows)}</b>${w.turn ? `<span>${esc(w.turn)}</span>` : ''}<span class="bar"><i style="width:${(w.row / w.info.rows) * 100}%"></i></span>${w.now ? `<p>Now: ${esc(w.now)}</p>` : ''}</div>` : ''}${cur && body.includes('<mark>') ? `<small>In the pattern: ${esc(s.t)}</small>` : ''}${ex.length ? `<dl>${ex.map((x) => `<dt>${esc(x.term)}</dt><dd>${esc(x.say)}</dd>`).join('')}</dl>` : ''}</div>`;
+        const skip = plan[i].skip; if (skip) return `<div class="step off"><p>${part(s.t)}</p><small>${skip === 'ref' ? 'Counted where the pattern says to work this row' : `Not for size ${esc(sizes[g.size] || '')}`}</small></div>`;
+        const cur = i === g.step, body = part(s.t), ex = cur ? G.explain(s.t + (w.now ? ' ' + w.now : ''), pt.craft || 'Knitting', lang, r.words) : [];
+        return `<div class="step ${cur ? 'cur' : i < g.step ? 'past' : ''}" data-i="${i}" role="button" tabindex="0"><p>${body}</p>${cur && (w.rows || w.turn) ? `<div class="g-rows"><b>${esc(w.rows)}</b>${w.turn ? `<span>${esc(w.turn)}</span>` : ''}${w.info.rows ? `<span class="bar"><i style="width:${(w.row / w.info.rows) * 100}%"></i></span>` : ''}${w.now ? `<p>Now: ${esc(w.now)}</p>` : ''}</div>` : ''}${cur && body.includes('<mark>') ? `<small>In the pattern: ${esc(s.t)}</small>` : ''}${ex.length ? `<dl>${ex.map((x) => `<dt>${esc(x.term)}</dt><dd>${esc(x.say)}</dd>`).join('')}</dl>` : ''}</div>`;
       }).join('')}<button class="link" data-edit>Edit the text</button><p class="muted">The guide is read automatically and can be wrong. Check the original when in doubt.</p></div>
-      <footer><button class="btn sm ghost" data-go-step="-1">Back</button>${c && project.log?.length ? `<button class="btn sm ghost" data-undo aria-label="Undo the last row">Undo</button>` : ''}<button class="btn sm grow" data-row>${c ? `${esc(c.name)} ${c.n}` : `Row ${w.row}`} <b>+1</b></button><button class="btn sm ghost" data-go-step="1">Next</button></footer>`;
+      <footer><button class="btn sm ghost" data-go-step="-1">Back</button>${c && project.log?.length ? `<button class="btn sm ghost" data-undo aria-label="Undo the last row">Undo</button>` : ''}${plan[g.step].note ? '<button class="btn sm grow" data-go-step="1">Done, next step</button>' : `<button class="btn sm grow" data-row>${c ? `${esc(c.name)} ${c.n}` : `Row ${w.row}`} <b>+1</b></button><button class="btn sm ghost" data-go-step="1">Next</button>`}</footer>`;
     if (jump) $('.step.cur', el)?.scrollIntoView({ block: 'center' }); else $('.pages', el).scrollTop = top;
   };
-  el.addEventListener('change', (e) => { if ('jump' in e.target.dataset && e.target.value) { let i = Number(e.target.value); while (steps[i]?.head) i++; if (steps[i]) { g.step = i; g.row = 0; save(); paint(true); } } });
+  el.addEventListener('change', (e) => { if ('jump' in e.target.dataset && e.target.value) { let i = Number(e.target.value); while (g.plan[i] === -1) i++; if (steps[i]) { g.step = i; g.row = 0; save(); paint(true); } } });
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset.i) e.target.click(); });
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('button, .step'); if (!b) return; const d = b.dataset;
@@ -589,10 +609,10 @@ async function openGuide(pt, project) {
     else if ('save' in d) { text = $('#g-text', el).value.trim(); if (text.length < 10) { toast('That text is too short'); return; } await filePut(textKey(pt.id), text).catch(() => toast('The text could not be saved')); start(); }
     else if ('edit' in d) paste();
     else if ('sizes' in d) formSheet({ title: 'Sizes', fields: [{ key: 'sizes', label: 'In the same order as in the pattern', ph: 'S, M, L, XL' }], onSave: (o) => { pt.sizes = o.sizes; start(); } });
-    else if (d.size) { g.size = Number(d.size); replan(); save(); paint(); }
+    else if (d.size) { g.size = Number(d.size); syncGuide(r, g); save(); paint(); }
     else if ('row' in d) { const was = g.step; if (project) count(project, project.counters[0], 1); else { moveGuide(g, 1); save(); } paint(g.step !== was); if (g.step !== was) toast('Step done. Here is the next one'); }
     else if ('undo' in d) { const l = project.log.pop(), k = l && project.counters.find((x) => x.id === l.c); if (k) { k.n = l.n; if (l.g) [g.step, g.row] = l.g; save(); paint(true); } }
-    else if (d.goStep) { let i = g.step + Number(d.goStep); while (steps[i]?.head) i += Number(d.goStep); if (steps[i]) { g.step = i; g.row = 0; save(); paint(true); } else if (d.goStep > 0) toast('That was the last step!'); }
+    else if (d.goStep) { let i = g.step + Number(d.goStep); while (g.plan[i] === -1) i += Number(d.goStep); if (steps[i]) { g.step = i; g.row = 0; save(); paint(true); } else if (d.goStep > 0) toast('That was the last step!'); }
     else if (d.i) { if (g.step !== Number(d.i)) { g.step = Number(d.i); g.row = 0; } save(); paint(); }
   });
   if (text) start();
@@ -602,7 +622,7 @@ const LEVELS = [['Unspecified', '#9a9a9a'], ['Beginner', '#7cc4ee'], ['Easy', '#
 const CATEGORIES = ['Sweater', 'Cardigan', 'Top', 'Dress', 'Skirt', 'Trousers', 'Hat', 'Socks', 'Scarf or shawl', 'Mittens', 'Blanket', 'Bag', 'Toy', 'Home', 'Picture', 'Other'];
 function editPattern(p) {
   const v = p || { craft: 'Knitting', kind: 'Other', level: 'Unspecified' };
-  let pdf; // undefined = unchanged, null = removed, object = new
+  let pdf, savedAs, craftSet = !!p; // pdf: undefined = unchanged, null = removed, object = new
   const radios = (name, opts, cur) => `<div class="rchips">${opts.map(([o, dot]) => `<label class="rchip"><input type="radio" name="${name}" value="${o}" ${o === (cur || opts[0][0]) ? 'checked' : ''}><span>${dot ? `<i style="background:${dot}"></i>` : ''}${o}</span></label>`).join('')}</div>`;
   const text = (key, label, ph, area) => `<label class="field">${label}${area ? `<textarea id="f-${key}" name="${key}" rows="2" placeholder="${esc(ph)}">${esc(v[key] || '')}</textarea>` : `<input id="f-${key}" name="${key}" value="${esc(v[key] || '')}" placeholder="${esc(ph)}" autocomplete="off">`}</label>`;
   const num = (key, label, ph) => `<label class="field">${label}<input id="f-${key}" name="${key}" type="number" min="0" step="any" inputmode="decimal" value="${v[key] || ''}" placeholder="${ph}"></label>`;
@@ -611,7 +631,7 @@ function editPattern(p) {
       <label class="attach" for="f-pdf"><svg viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5"/></svg><span id="pdf-label"></span></label>
       <input type="file" id="f-pdf" accept="application/pdf,.pdf" hidden>
       <p class="muted">The app reads the PDF and fills in what it finds. Check it before you save.</p>
-      <div class="row" id="pdf-actions"></div></div>
+      <p class="muted" id="pdf-read" role="status" hidden></p><div class="row" id="pdf-actions"></div></div>
     ${text('name', 'Name *', 'e.g., Cozy cable sweater').replace('<input', '<input required')}
     ${text('designer', 'Designer', 'Who made it?')}
     <div class="field">Craft${radios('craft', CRAFTS.map((c) => [c]), v.craft)}</div>
@@ -634,18 +654,30 @@ function editPattern(p) {
       $('#pdf-actions', el).innerHTML = cur ? '<button class="btn sm grow" type="button" data-open>Open</button><button class="btn sm ghost grow" type="button" data-rm>Remove</button>' : '';
     };
     paint();
+    $$('[name=craft]', el).forEach((i) => (i.onchange = () => { craftSet = true; }));
     $('#f-pdf', el).onchange = async (e) => {
       const f = e.target.files[0]; if (!f) return;
       if (f.size > 60e6) { toast('That PDF is over 60 MB, which is too big'); return; }
       $('#pdf-label', el).textContent = 'Reading the PDF…';
       try {
         const buf = await f.arrayBuffer(), P = await import('./pdf.js'), info = await P.cover(buf), G = await import('./guide.js');
-        const txt = await P.text(buf).catch(() => ''), found = G.details(txt);
+        const txt = await P.text(buf).catch(() => '');
         pdf = { buf, name: f.name, pages: info.pages, thumb: info.thumb, text: txt.trim().length > 80 ? txt : '' };
         const fill = (k, val) => { const i = $('#f-' + k, el); if (val && !i.value.trim()) { i.value = val; return 1; } return 0; };
-        fill('name', info.title || f.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' '));
-        const n = fill('sizes', found.sizes.join(', ')) + fill('gauge', found.gauge) + fill('tools', found.tools) + fill('weight', found.weight);
-        toast(!pdf.text ? 'PDF added, but it has no readable text' : n ? `Filled in ${n} fields from the PDF` : 'PDF added');
+        fill('name', (/[0-9a-f]{8}-[0-9a-f]{4}|^untitled|^microsoft word/i.test(info.title) ? '' : info.title) || f.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' '));
+        const use = (t) => {
+          const found = G.details(t), c = found.craft && $(`[name=craft][value=${found.craft}]`, el); if (c && !craftSet) c.checked = true;
+          const n = fill('sizes', found.sizes.join(', ')) + fill('gauge', found.gauge) + fill('tools', found.tools) + fill('weight', found.weight); toast(n ? `Filled in ${n} fields from the PDF` : 'PDF added');
+        };
+        if (pdf.text) use(txt);
+        else { // the pages are pictures: read them while the form is being filled in
+          const mine = pdf; paint(); const s = $('#pdf-read', el); s.hidden = false;
+          readScan(null, buf, (n, of) => { if (pdf !== mine) return false; s.textContent = `The pages are pictures. Reading page ${n} of ${of}…`; }).then(async (r) => {
+            if (!r || pdf !== mine) return; mine.text = r.text; mine.spots = r.spots;
+            if (savedAs) { const rec = db.patterns.find((x) => x.id === savedAs); if (!rec) return; await filePut(textKey(savedAs), r.text); await filePut(spotKey(savedAs), JSON.stringify(r.spots));
+              const { details } = await import('./guide.js'), found = details(r.text); if (found.craft && !craftSet) rec.craft = found.craft; rec.sizes ||= found.sizes.join(', '); for (const k of ['gauge', 'tools', 'weight']) rec[k] ||= found[k]; save(); if (tab === 'patterns' && !$('.viewer')) render(); toast(`${rec.name} is read and ready to follow`); } else use(r.text);
+          }).catch(() => { if (!savedAs) toast('The pages could not be read. You can paste the text later'); }).finally(() => { s.hidden = true; });
+        }
       } catch { toast('That file could not be read as a PDF'); }
       e.target.value = ''; paint();
     };
@@ -658,16 +690,20 @@ function editPattern(p) {
       const o = Object.fromEntries(new FormData(e.target)), rec = p || { id: uid(), at: Date.now() };
       o.meters = Number(o.meters) || 0; o.fabric = Number(o.fabric) || 0;
       try {
-        if (pdf) { await filePut(rec.id, pdf.buf); await (pdf.text ? filePut(textKey(rec.id), pdf.text) : fileDel(textKey(rec.id))); rec.pdf = { name: pdf.name, pages: pdf.pages }; rec.thumb = pdf.thumb; navigator.storage?.persist?.(); }
-        if (pdf === null) { await fileDel(rec.id); await fileDel(textKey(rec.id)); delete rec.pdf; delete rec.thumb; }
+        if (pdf) { await filePut(rec.id, pdf.buf); await (pdf.text ? filePut(textKey(rec.id), pdf.text) : fileDel(textKey(rec.id))); await (pdf.spots ? filePut(spotKey(rec.id), JSON.stringify(pdf.spots)) : fileDel(spotKey(rec.id))); savedAs = rec.id; rec.pdf = { name: pdf.name, pages: pdf.pages }; rec.thumb = pdf.thumb; navigator.storage?.persist?.(); }
+        if (pdf === null) { await fileDel(rec.id); await fileDel(textKey(rec.id)); await fileDel(spotKey(rec.id)); delete rec.pdf; delete rec.thumb; }
       } catch { toast('The PDF could not be saved. Your phone may be full.'); return; }
       if (pdf !== undefined) [rec, ...db.projects.filter((x) => x.patternId === rec.id)].forEach((x) => { delete x.guide; delete x.chart; }); // new text, new steps
       Object.assign(rec, o);
       if (!p) db.patterns.push(rec);
       close(); save(); go('patterns', rec.id); toast('Pattern saved');
     });
-    confirmTap($('[data-del]', el), () => { fileDel(p.id); fileDel(textKey(p.id)); fileDel(p.id + ':chart'); db.patterns = db.patterns.filter((x) => x !== p); close(); save(); go('patterns'); });
+    confirmTap($('[data-del]', el), () => { fileDel(p.id); fileDel(textKey(p.id)); fileDel(spotKey(p.id)); fileDel(p.id + ':chart'); db.patterns = db.patterns.filter((x) => x !== p); close(); save(); go('patterns'); });
   });
+}
+// One shelf per craft, so knitting and crochet patterns are kept apart. A single craft needs no heading.
+function shelves(list) {
+  const by = CRAFTS.map((c) => [c, list.filter((p) => (p.craft || 'Knitting') === c)]).filter(([, l]) => l.length); return by.length > 1 ? by : [['', list]];
 }
 function patternPage(p) {
   const m = match(p), rows = [['Sizes', p.sizes], ['Yarn weight', p.weight], ['Yarn needed', p.meters && `${fmt(p.meters)} m`], ['Fabric', p.fabric && `${fmt(p.fabric)} m`], ['Gauge', p.gauge], ['Tools', p.tools], ['Materials', p.yarn], ['Notes', p.notes]].filter(([, v]) => v);
@@ -800,7 +836,7 @@ const screens = {
       <div class="head"><h1>Patterns</h1><button class="round" id="add" aria-label="New pattern">${I.plus}</button></div>
       ${searchBar('Search patterns')}
       ${chips([['all', 'All'], ['can', 'From my stash'], ['queue', 'Want to make'], ...CRAFTS.slice(0, 4).map((c) => [c, c])], f, 'f')}
-      ${list.length ? `<div class="list">${list.map((p) => `<button class="card item" data-id="${p.id}">${thumb(p, I.book)}<span class="txt"><b>${esc(p.name)}</b><span>${esc([p.designer, p.craft, p.kind].filter(Boolean).join(' · '))}</span></span>${match(p)?.ok ? '<span class="pill">In stash</span>' : ''}</button>`).join('')}</div>`
+      ${list.length ? shelves(list).map(([craft, own]) => `${craft ? `<div class="shelf"><h2>${esc(craft)}</h2><span>${own.length}</span></div>` : ''}<div class="list">${own.map((p) => `<button class="card item" data-id="${p.id}">${thumb(p, I.book)}<span class="txt"><b>${esc(p.name)}</b><span>${esc([p.designer, p.craft, p.kind].filter(Boolean).join(' · '))}</span></span>${match(p)?.ok ? '<span class="pill">In stash</span>' : ''}</button>`).join('')}</div>`).join('')
         : `<div class="card promo"><div class="grow"><h3>${db.patterns.length ? 'Nothing matches' : 'No patterns yet'}</h3><p>${f === 'can' ? 'Patterns show up here once you have entered meters of yarn or fabric and your stash covers them.' : 'Add a PDF and it becomes a step by step guide.'}</p><button class="btn sm" id="add2">New pattern</button></div></div>`}
       <div class="head"><h2>My designs</h2><button class="btn sm ghost" data-go="studio">Open studio</button></div>
       ${db.designs.length ? `<div class="grid2">${db.designs.slice().reverse().map((d) => `<button class="design" data-d="${d.id}"><img src="${d.thumb}" alt=""><b>${esc(d.name)}</b></button>`).join('')}</div>`
