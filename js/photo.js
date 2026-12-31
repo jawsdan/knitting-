@@ -22,7 +22,7 @@ export function loadPhoto(file, max = 800) {
 
 // ---- color features: lightness plus a shading-invariant chroma, so shadows and folds stay with their color ----
 const LW = 0.55;
-function features(d, n) {
+export function features(d, n) {
   const lut = new Float32Array(256);
   for (let i = 0; i < 256; i++) { const c = i / 255; lut[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
   const g = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116), f = new Float32Array(n * 3);
@@ -139,8 +139,9 @@ function joinShades(f, lab, cents, W, H, br) {
     for (let y = o; y < H - o; y++) for (let x = o; x < W - o; x++) { const i = y * W + x, a = lab[i]; if (a >= K) continue; size[a]++;
       for (const d of [1, W]) { const b = lab[i + d]; if (b >= K || b === a) continue; const p = i - d * o, q = i + d * (o + 1); if (!(lab[p] < K && lab[q] < K)) continue; /* also when it falls outside the photo */ const m = Math.min(a, b) * K + Math.max(a, b), t = s[m]; for (let c = 0; c < 3; c++) t[c] += (f[p * 3 + c] - f[q * 3 + c]) * (a < b ? 1 : -1); t[3]++; } }
     for (let a = 0; a < K; a++) for (let b = a + 1; b < K; b++) { const t = s[a * K + b]; if (t[3] < 30) continue; const gap = Math.hypot(...cents[a].map((v, c) => v - cents[b][c])), step = Math.hypot(t[0], t[1], t[2]) / t[3], hue = Math.hypot(cents[a][1] - cents[b][1], cents[a][2] - cents[b][2]); const [p, q] = [a, b].map((k) => cents[k]), turn = Math.abs(Math.atan2(p[1] * q[2] - p[2] * q[1], p[1] * q[1] + p[2] * q[2])) * 57.3, tone = turn < 14 && Math.min(Math.hypot(p[1], p[2]), Math.hypot(q[1], q[2])) > 8; // the same hue, only darker: a shadow in a fold
-      if ((step < gap * 0.25 && gap < 30 && hue < 20) || (tone && step < gap * 0.45 && gap < 18)) { if (patches(a, b) > 0.28) info.push([a, b, gap]); } else if (step > gap * (tone ? 1.05 : 1.3) && gap < 22) info.push([a, b, gap, 1]);
-      else if (turn < 21 && gap < 31 && Math.min(Math.hypot(p[1], p[2]), Math.hypot(q[1], q[2])) > 8 && Math.abs(p[0] - q[0]) > 4 && ((turn < 17 && step < gap * 0.46 && gap < 27) || (gap < 20 && step < gap * 0.46) || (turn < 6 && step < gap * 0.6) || (turn < 6.5 && Math.min(size[a], size[b]) < 0.16 * Math.max(size[a], size[b])))) { const w = even(a, b); if (w > 0.85) info.push([a, b, gap]); } // fading, or a blend of two others
+      if (Math.max(p[0], q[0]) < 13 && turn < 14 && gap < 24 && Math.min(Math.hypot(p[1], p[2]), Math.hypot(q[1], q[2])) > 5) info.push([a, b, gap]); // a dark yarn loses its color in the shade
+      else if ((step < gap * 0.25 && gap < 30 && hue < 20) || (tone && step < gap * 0.45 && gap < 18)) { if (patches(a, b) > 0.28) info.push([a, b, gap]); } else if (step > gap * (tone ? 1.05 : 1.3) && gap < 22) info.push([a, b, gap, 1]);
+      else if (turn < 21 && gap < 31 && Math.min(Math.hypot(p[1], p[2]), Math.hypot(q[1], q[2])) > 8 && Math.abs(p[0] - q[0]) > 4 && ((turn < 17 && step < gap * 0.46 && gap < 27) || (gap < 20 && step < gap * 0.46) || (turn < 6 && step < gap * 0.6) || (turn < 6.5 && Math.min(size[a], size[b]) < 0.16 * Math.max(size[a], size[b])))) { const w = even(a, b); if (w > 0.85 && (gap < 20 || Math.abs(p[0] - q[0]) < 14 || sharp(a, b) < 0.72)) info.push([a, b, gap]); } // fading, or a blend of two others
       else if (gap > 14 && gap < 27 && step < gap * 0.65 && Math.abs(p[0] - q[0]) > 10 && Math.max(Math.hypot(p[1], p[2]), Math.hypot(q[1], q[2])) < 19 && Math.min(size[a], size[b]) > 0.08 * Math.max(size[a], size[b]) && even(a, b) > 0.55 && sharp(a, b) < 0.5) unsure.push([a, b]); } // grey in a fold looks just like a darker grey yarn: ask
     const root = (k) => { while (to[k] !== k) k = to[k]; return k; };
     const once = new Set(); for (const [a, b, , mix] of info.sort((p, q) => p[2] - q[2])) { let p = root(a), q = root(b); if (mix) { if (once.has(a) || once.has(b)) continue; once.add(a).add(b); } // a blend goes to one side only
@@ -394,17 +395,33 @@ export function recolor(canvas, seg, colors, feel, still, make) {
       if (w > 0.05) for (let c = 0; c < 3; c++) o[j + c] += (m[c] / w - o[j + c]) * h * Math.min(1, w);
       continue;
     }
+    if (!target[seg.labels[i]]) continue; // left alone; hairs that lie over it come below
     let r = 0, g = 0, b = 0, w = 0;
     for (let k = 0; k < target.length; k++) {
-      const p = part[k][i]; if (!p) continue; const x = target[k]; w += p;
-      if (!x) { r += o[j] * p; g += o[j + 1] * p; b += o[j + 2] * p; continue; }
+const p = part[k][i], x = target[k]; if (!p || (!x && k !== seg.labels[i])) continue; w += p;
       const v = light(T, i, x), t = x.t;
       r += lit(t[0], v, x.hi, x.deep[0]) * p; g += lit(t[1], v, x.hi, x.deep[1]) * p; b += lit(t[2], v, x.hi, x.deep[2]) * p;
     }
     if (!w) continue; const a = Math.max(seg.alpha[i], f?.halo ? 150 : 0) / 255;
     o[j] += (r / w - o[j]) * a; o[j + 1] += (g / w - o[j + 1]) * a; o[j + 2] += (b / w - o[j + 2]) * a;
   }
+  if (!f?.halo) { const z = fuzz(T, seg, target); for (const [i, k, a] of z.edge) for (let c = 0; c < 3; c++) o[i * 4 + c] += (Math.min(255, target[k].t[c]) - o[i * 4 + c]) * a; for (const [i, k, a] of z) { const x = target[k], m = seg.means[k]; for (let c = 0; c < 3; c++) o[i * 4 + c] += (Math.min(255, x.t[c]) - m[c]) * a; } }
   canvas.getContext('2d').putImageData(out, 0, 0);
+}
+// Hairs and fluff stand out from the edge of the yarn, over the wall or over other clothes, and still have the old color.
+// How much yarn there is in every spot just outside: how far it is on the way from what lies behind to the color of the yarn.
+function fuzz(T, seg, target) {
+  const key = target.map((t) => (t ? 1 : 0)).join(''); if (T.fuzz?.key === key) return T.fuzz; const W = seg.orig.width, H = seg.orig.height, N = W * H, d = seg.orig.data, K = target.length, R = Math.max(4, Math.round(Math.max(W, H) / 60)), out = []; out.key = key; T.fuzz = out;
+  const on = new Float32Array(N), by = seg.means.map(() => null); for (let i = 0; i < N; i++) if (T.inn[i] && target[seg.labels[i]]) on[i] = seg.alpha[i] > 127 ? 1 : 0;
+  const near = boxMean(on, W, H, R), free = Float32Array.from(near, (v, i) => (v < 1e-6 && !on[i] ? 1 : 0)), n = boxMean(free, W, H, R * 2), back = [0, 1, 2].map((c) => boxMean(free.map((v, i) => v * d[i * 4 + c]), W, H, R * 2)), close = boxMean(on, W, H, Math.max(2, Math.round(R / 3))), busy = boxMean(free.map((v, i) => v * d[i * 4 + 1] ** 2), W, H, R * 2); out.edge = [];
+  { const m = boxMean(on, W, H, 1); for (let i = 0; i < N; i++) if (T.inn[i] && !target[seg.labels[i]] && m[i] > 0.05) { let k = -1; for (const j of [i - 1, i + 1, i - W, i + W, i - W - 1, i - W + 1, i + W - 1, i + W + 1]) if (on[j]) { k = seg.labels[j]; break; } if (k >= 0) out.edge.push([i, k, m[i] * 0.8]); } } // a smooth edge against an area that is left alone
+  for (let k = 0; k < K; k++) if (target[k]) by[k] = boxMean(on.map((v, i) => (v && seg.labels[i] === k ? 1 : 0)), W, H, R);
+  const solid = new Float32Array(N); for (let i = 0; i < N; i++) { const yarn = T.inn[i] && target[seg.labels[i]] ? seg.alpha[i] / 255 : 0, r = d[i * 4], g = d[i * 4 + 1]; if (yarn === 1 || near[i] < 0.004 || n[i] < 0.01 || (r > 70 && r > g * 1.13 && r > d[i * 4 + 2] * 1.18)) continue; /* never on skin */ let k = -1; for (let l = 0; l < K; l++) if (by[l] && (k < 0 || by[l][i] > by[k][i])) k = l;
+    const m = seg.means[k]; let len = 0, dot = 0, all = 0; for (let c = 0; c < 3; c++) { const b = back[c][i] / n[i], v = m[c] - b, p = d[i * 4 + c] - b; len += v * v; dot += v * p; all += p * p; } if (len < 900) continue;
+    const a = dot / len, side = Math.sqrt(Math.max(0, all - dot * dot / len)); if (side > 14 + a * Math.sqrt(len) * 0.6) continue; const calm = Math.max(0, Math.min(1, 1.5 - Math.sqrt(Math.max(0, busy[i] / n[i] - (back[1][i] / n[i]) ** 2)) / 24)); /* leaves and patterns behind could pass for fluff */ const w = calm * Math.min(1, a) * Math.min(1, Math.max(0, (a - 0.05) / 0.12)) * Math.min(1, near[i] * 5 + close[i] * 3); if (a > 0.6 && !close[i]) solid[i] = 1; if (w * (1 - yarn) > 0.02) out.push([i, k, w * (1 - yarn)]); }
+  // Something behind with the same color as the yarn, such as white trousers under a white sweater, is not fluff.
+  const same = boxMean(solid, W, H, Math.round(R * 0.8)); let n2 = 0; for (const z of out) { z[2] *= Math.max(0, 1 - same[z[0]] * 12); if (z[2] > 0.02) out[n2++] = z; } out.length = n2;
+  return out;
 }
 
 // The areas are found in a smaller copy; this lays them over the sharper photo, so every stitch is kept.

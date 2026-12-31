@@ -415,8 +415,17 @@ body:has(.rul-bar) #toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px
 .case { display: grid; gap: 10px; } .case > div { display: flex; flex-wrap: wrap; gap: 8px; } .case .chip { max-width: 100%; white-space: normal; text-align: left; }
 .stats button { background: var(--green-soft); border-radius: 20px; padding: 12px 16px; text-align: left; }
 .gone { opacity: .75; }
-.pile { display: block; flex: none; width: 100%; max-height: 300px; }
-.pile-card { display: grid; gap: 12px; text-align: left; } .pile-card b, .pile-card span span { display: block; } .pile-card span span { font-size: 13.5px; color: var(--soft); } .pile-card .pile { max-height: 130px; }
+.pile-card { display: grid; gap: 12px; text-align: left; } .pile-card b, .pile-card span span { display: block; } .pile-card span span { font-size: 13.5px; color: var(--soft); } .plank { display: block; width: 100%; }
+/* the yarn shop: wooden shelves, one for each color */
+.sheet.full { height: 100dvh; max-height: none; border-radius: 0; padding-top: calc(14px + env(safe-area-inset-top)); padding-bottom: 0; animation: none; } .sheet.full::before { display: none; }
+.shop-top { display: flex; align-items: center; justify-content: space-between; flex: none; }
+.yarns { position: absolute; width: 0; height: 0; } .shop { display: grid; gap: 14px; flex: none; }
+.rack { background: linear-gradient(#d2a56e, #bd8c54); border-radius: 10px; padding: 7px; box-shadow: 0 3px 10px rgba(42, 22, 14, .22), inset 0 2px 0 #e8c695; }
+.rack h3 { margin: 0 0 7px; text-align: center; } .rack h3 span { display: inline-block; background: #fff8ea; color: #2a1c14; font-size: 15px; padding: 4px 14px; border-radius: 6px; box-shadow: 0 1px 2px rgba(42, 22, 14, .35); }
+.rack > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.cube { display: block; padding: 0; min-width: 0; aspect-ratio: 110 / 106; border-radius: 3px; background: linear-gradient(#4a2f1d, #6d4a30); box-shadow: inset 0 5px 8px rgba(20, 8, 2, .5), 0 2px 0 #e8c695; } .cube svg { display: block; width: 100%; height: 100%; }
+.till { position: sticky; bottom: 0; z-index: 2; flex: none; margin: auto -20px 0; padding: 12px 20px calc(12px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1.5px solid var(--sand); display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--soft); font-weight: 700; } .till b { font-size: 28px; color: var(--ink); }
+.air { position: fixed; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; } .fly { position: absolute; will-change: transform; } .fly svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 5px 5px rgba(42, 22, 14, .3)); } .fly.glow { filter: drop-shadow(0 0 9px #ffe9a8) brightness(1.15); }
 .tight { gap: 6px; }
 .goals { display: flex; flex-wrap: wrap; gap: 8px; }
 .goals span { display: flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 13px; border-radius: 999px; border: 1.5px dashed var(--sand); color: var(--soft); font-weight: 700; }

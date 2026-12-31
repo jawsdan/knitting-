@@ -1,5 +1,5 @@
 // Knit Nook: tabs, storage and screens. The color studio loads on demand.
-import { pile, GOALS } from './pile.js';
+import { shop, plank, drop, kindOf, colorOf, GOALS } from './pile.js';
 import { FEELS } from './feel.js';
 import { trace, same } from './stripes.js';
 import { THEMES, setTheme } from './themes.js';
@@ -272,8 +272,8 @@ function toolCase(list) {
 /* ---------- used yarn ---------- */
 // All yarn that has been used: from finished projects, and what was taken out of the stash by hand. Oldest first.
 function usedYarn() {
-  const list = db.used.map((u) => ({ ...u, own: true }));
-  for (const p of db.projects) for (const u of p.uses) if (u.t === 'yarn' && u.taken > 0) { const y = stashItem(u) || {}; list.push({ name: y.name || u.name, color: u.color || y.color, meters: u.meters || y.meters, n: u.taken, at: p.doneAt || p.at, from: p.name }); }
+  const list = db.used.map((u) => ({ ...u, own: true, fiber: u.fiber || db.yarn.find((y) => y.id === u.y)?.fiber }));
+  for (const p of db.projects) for (const u of p.uses) if (u.t === 'yarn' && u.taken > 0) { const y = stashItem(u) || {}; list.push({ name: y.name || u.name, color: u.color || y.color, meters: u.meters || y.meters, fiber: u.fiber || y.fiber, n: u.taken, at: p.doneAt || p.at, from: p.name }); }
   return list.sort((a, b) => (a.at || 0) - (b.at || 0));
 }
 const usedSum = (l) => round(l.reduce((s, u) => s + u.n, 0));
@@ -285,21 +285,35 @@ function takeOut(kind, x) { // yarn or fabric that was used without a project
     <p class="muted">${yarn ? 'Yarn you use for a project comes off by itself when you finish the project. Use this for the rest.' : 'What you link to a project comes off when you finish it.'}</p>`, (el, close) => {
     const take = (n) => {
       n = Math.min(round(n), have); if (!(n > 0)) { toast('Write how much you used'); return; }
-      x[k] = round(have - n); if (yarn) db.used.push({ id: uid(), y: x.id, name: x.name, color: x.color, meters: x.meters, n, at: Date.now() });
-      save(); close(); render(); toast(`${x.name}: ${x[k] ? `${fmt(x[k])} ${META[kind].unit(x)} left` : 'used up'}${yarn ? '. Added to your yarn pile' : ''}`);
+      x[k] = round(have - n); if (yarn) db.used.push({ id: uid(), y: x.id, name: x.name, color: x.color, meters: x.meters, fiber: x.fiber, n, at: Date.now() });
+      save(); close(); render(); if (yarn) openShop(1); toast(`${x.name}: ${x[k] ? `${fmt(x[k])} ${META[kind].unit(x)} left` : 'used up'}${yarn ? '' : ''}`);
     };
     $('#t-all', el).onclick = () => take(have); $('form', el).onsubmit = (e) => { e.preventDefault(); take(Number(e.target.elements.n.value) || 0); };
   });
 }
-function openPile() {
-  const list = usedYarn(), sum = usedSum(list), next = GOALS.find((g) => g > sum), prev = GOALS.filter((g) => g <= sum).at(-1) || 0;
-  sheet(`<h2>Your yarn pile</h2>${sum ? `${pile(list)}<div class="stats"><div><b>${fmt(sum)}</b><span>${sum === 1 ? 'skein' : 'skeins'} used</span></div><div><b>${km(list)}</b><span>of yarn</span></div></div>` : '<p>Every skein you use lands here as a ball in its own color. Finish a project with yarn from your stash, or open a yarn and tap <b>I used this yarn</b>.</p>'}
-    ${next ? `<div class="stack tight"><p class="muted">${fmt(round(next - sum))} more to reach ${next} ${next === 1 ? 'skein' : 'skeins'}</p><div class="bar"><i style="width:${((sum - prev) / (next - prev)) * 100}%"></i></div></div>` : ''}
-    <div class="goals">${GOALS.filter((g) => g <= Math.max(50, next || 0)).map((g) => `<span class="${g <= sum ? 'got' : ''}">${g <= sum ? I.check : ''}${g}</span>`).join('')}</div>
-    ${list.length ? `<h3>Last used</h3><div class="list">${list.slice(-20).reverse().map((u) => `<div class="card item"><span class="dot" style="background:${esc(u.color || '#d8c4a8')}"></span><span class="txt"><b>${esc(u.name)}</b><span>${fmt(u.n)} ${META.yarn.unit(u, u.n)}${u.from ? ` · ${esc(u.from)}` : ''}</span></span>${u.own ? `<button class="btn sm ghost" data-back="${u.id}">Put back</button>` : ''}</div>`).join('')}</div>` : ''}`, (el, close) => {
+// Your own yarn shop. The last `fresh` entries were just used, so they fall into their shelves. `then` is what comes after.
+function openShop(fresh = 0, then) {
+  const list = usedYarn(), sum = usedSum(list), before = usedSum(list.slice(0, list.length - fresh)), next = GOALS.find((g) => g > sum), prev = GOALS.filter((g) => g <= sum).at(-1) || 0, wall = shop(list, fresh), reached = fresh && prev > before ? prev : 0;
+  const close = sheet(`<div class="shop-top"><h2>Your yarn shop</h2><button class="round" id="shop-x" aria-label="Close">${I.close}</button></div>
+    ${sum ? '' : '<p>Every skein you use gets its own place here, sorted by the kind of yarn and by color. Finish a project with yarn from your stash, or open a yarn and tap <b>I used this yarn</b>.</p>'}${wall.html}
+    ${sum ? `<div class="stack tight">${next ? `<p class="muted">${fmt(round(next - sum))} more to reach ${next} ${next === 1 ? 'skein' : 'skeins'}</p><div class="bar"><i style="width:${((sum - prev) / (next - prev)) * 100}%"></i></div>` : ''}</div>
+    <div class="goals">${GOALS.filter((g) => g <= Math.max(50, next || 0)).map((g) => `<span class="${g <= sum ? 'got' : ''}">${g <= sum ? I.check : ''}${g}</span>`).join('')}</div>` : ''}
+    <div class="till"><span><b id="shop-n">${fmt(before)}</b> ${esc(META.yarn.unit({}, sum))} used</span>${sum && !then ? `<span>${km(list)} of yarn</span>` : ''}${then ? '<button class="btn sm" id="shop-go">Continue</button>' : ''}</div>`, (el, shut) => {
+    el.classList.add('full'); $('#shop-x', el).onclick = () => { shut(); then?.(); }; if (then) $('#shop-go', el).onclick = () => { shut(); then(); };
+    $$('[data-shelf]', el).forEach((b) => (b.onclick = () => openShelf(b.dataset.shelf.split('|'))));
+    const n = $('#shop-n', el), made = Math.max(1, $$('.fresh', el).length);
+    drop(el, (k) => { n.textContent = fmt(k >= made || !fresh ? sum : round(before + Math.floor((sum - before) * k / made))); }).then(() => { if (el.isConnected && reached) toast(`${reached} ${reached === 1 ? 'skein' : 'skeins'} used!`); });
+  });
+  return close;
+}
+// What is on one shelf: the yarns, what they became, and a way to put them back.
+function openShelf([kind, color]) {
+  const list = usedYarn().filter((u) => kindOf(u) === kind && colorOf(u.color) === color).reverse();
+  sheet(`<h2>${esc(kind)}, ${esc(color.toLowerCase())}</h2><p class="sub">${fmt(usedSum(list))} ${META.yarn.unit({}, usedSum(list))} used</p><div class="list">${list.map((u) => `<div class="card item"><span class="dot" style="background:${esc(u.color || '#d8c4a8')}"></span><span class="txt"><b>${esc(u.name)}</b><span>${fmt(u.n)} ${META.yarn.unit(u, u.n)}${u.from ? ` · ${esc(u.from)}` : ''}</span></span>${u.own ? `<button class="btn sm ghost" data-back="${u.id}">Put back</button>` : ''}</div>`).join('')}</div><button class="btn ghost block" id="shelf-x">Back to the shop</button>`, (el, close) => {
+    $('#shelf-x', el).onclick = () => { close(); openShop(); };
     $$('[data-back]', el).forEach((b) => (b.onclick = () => {
       const u = db.used.find((z) => z.id === b.dataset.back), y = db.yarn.find((z) => z.id === u.y); db.used = db.used.filter((z) => z !== u); if (y) y.skeins = round((Number(y.skeins) || 0) + u.n);
-      save(); close(); render(); toast(y ? `${y.name} is back in your stash` : 'Removed from the pile'); openPile();
+      save(); close(); render(); toast(y ? `${y.name} is back in your stash` : 'Removed from the shop'); openShop();
     }));
   });
 }
@@ -427,7 +441,7 @@ function editProject(p, preset = {}) {
       const n = { id: uid(), at: Date.now(), ms: 0, uses: [], photos: [], log: [], ...preset, ...o, counters: [{ id: uid(), name: UNIT[o.craft], n: 0, goal: 0 }] };
       db.projects.push(n); go('projects', n.id); toast('Project added');
     },
-    onDelete: p ? () => { p.photos.forEach(fileDel); for (const u of p.uses) if (u.t === 'yarn' && u.taken > 0) db.used.push({ id: uid(), name: u.name, color: u.color || stashItem(u)?.color, meters: u.meters || stashItem(u)?.meters, n: u.taken, at: p.doneAt || Date.now() }); db.projects = db.projects.filter((x) => x !== p); go('projects'); } : null,
+    onDelete: p ? () => { p.photos.forEach(fileDel); for (const u of p.uses) if (u.t === 'yarn' && u.taken > 0) db.used.push({ id: uid(), name: u.name, color: u.color || stashItem(u)?.color, meters: u.meters || stashItem(u)?.meters, fiber: u.fiber || stashItem(u)?.fiber, n: u.taken, at: p.doneAt || Date.now() }); db.projects = db.projects.filter((x) => x !== p); go('projects'); } : null,
   });
 }
 function editCounter(p, c) {
@@ -464,9 +478,10 @@ function finish(p) {
       if (file) await addPhoto(p, file);
       p.uses.forEach((u, i) => {
         const x = stashItem(u), k = META[u.t].amount, v = Number(e.target.elements[`u${i}`]?.value) || 0; if (!x) return;
-        u.n = v; u.taken = Math.min(v, x[k]); x[k] = round(x[k] - u.taken); if (u.t === 'yarn') { u.color = x.color; u.meters = x.meters; }
+        u.n = v; u.taken = Math.min(v, x[k]); x[k] = round(x[k] - u.taken); if (u.t === 'yarn') { u.color = x.color; u.meters = x.meters; u.fiber = x.fiber; }
       });
-      p.status = 'Finished'; p.doneAt = Date.now(); save(); close(); render(); summary(p);
+      p.status = 'Finished'; p.doneAt = Date.now(); save(); close(); render();
+      const fresh = p.uses.filter((u) => u.t === 'yarn' && u.taken > 0).length; if (fresh) openShop(fresh, () => summary(p)); else summary(p);
     };
   });
 }
@@ -868,10 +883,10 @@ const screens = {
       ${rest.length ? `<div class="list">${rest.map((p) => `<div class="card item"><button class="item grow" data-p="${p.id}">${thumb(p, I.folder)}<span class="txt"><b>${esc(p.name)}</b><span>${sub(p)}</span></span></button><button class="plus1" data-row="${p.id}" aria-label="Add 1 to ${esc(p.name)}">+1</button></div>`).join('')}</div>` : ''}
       ${can.length ? `<h2>You can make these now</h2><div class="list">${can.slice(0, 3).map((p) => `<button class="card item" data-t="${p.id}">${thumb(p, I.book)}<span class="txt"><b>${esc(p.name)}</b><span>Your stash covers it</span></span></button>`).join('')}</div>` : ''}
       <button class="card promo" data-go="studio"><span class="grow"><b>Color lab</b><span>Sweaters, socks, hats and more in your own colors, or recolor a photo.</span></span>${I.sweater}</button>
-      ${used.length ? `<button class="card pile-card" id="pile"><span><b>Your yarn pile</b><span>${fmt(usedSum(used))} ${META.yarn.unit({}, usedSum(used))} used</span></span>${pile(used)}</button>` : ''}
+      ${used.length ? `<button class="card pile-card" id="pile"><span><b>Your yarn shop</b><span>${fmt(usedSum(used))} ${META.yarn.unit({}, usedSum(used))} used</span></span>${plank(used)}</button>` : ''}
       <div class="stats"><div><b>${db.projects.filter((p) => p.status === 'Finished').length}</b><span>finished</span></div><div><b>${fmt(skeins)}</b><span>skeins</span></div><div><b>${Math.round(db.projects.reduce((s, p) => s + spent(p), 0) / 3600000)}</b><span>hours</span></div></div>
     </div>`;
-    if ($('#pile')) $('#pile').onclick = openPile; $('#gear').onclick = settings; $('#add').onclick = () => editProject();
+    if ($('#pile')) $('#pile').onclick = () => openShop(); $('#gear').onclick = settings; $('#add').onclick = () => editProject();
     $$('[data-p]').forEach((b) => (b.onclick = () => go('projects', b.dataset.p)));
     $$('[data-t]').forEach((b) => (b.onclick = () => go('patterns', b.dataset.t)));
     $$('[data-row]').forEach((b) => (b.onclick = () => { const p = db.projects.find((x) => x.id === b.dataset.row); count(p, p.counters[0], 1); render(); }));
@@ -889,7 +904,7 @@ const screens = {
       ${list.length ? (k === 'tools' ? toolCase(list) : `${left.length ? `<div class="list">${left.map(row).join('')}</div>` : ''}${gone.length ? `<div class="shelf"><h2>Used up</h2><span>${gone.length}</span></div><div class="list gone">${gone.map(row).join('')}</div>` : ''}`)
         : `<div class="dashed"><h2>${ui.q ? 'Nothing matches' : 'Nothing here yet'}</h2><button class="btn" id="add2">Add ${M.one}</button></div>`}
     </div>`;
-    if ($('#pile')) $('#pile').onclick = openPile; $('#add').onclick = () => editStash(k); if ($('#add2')) $('#add2').onclick = () => editStash(k);
+    if ($('#pile')) $('#pile').onclick = () => openShop(); $('#add').onclick = () => editStash(k); if ($('#add2')) $('#add2').onclick = () => editStash(k);
     $$('[data-s]').forEach((b) => (b.onclick = () => { ui.stash = b.dataset.s; ui.q = ''; render(); }));
     $$('[data-id]').forEach((b) => (b.onclick = () => editStash(k, db[k].find((y) => y.id === b.dataset.id))));
     bindSearch();
@@ -1154,7 +1169,10 @@ async function readPhoto(c, x, y) {
   const slow = setTimeout(() => toast('Getting the photo tool ready. This only happens the first time.'), 2500);
   const { analyze, enlarge } = await import('./photo.js'), z = Math.min(1, 800 / Math.max(c.width, c.height)), s = c.small || document.createElement('canvas'); // areas are found in a smaller copy
   if (!c.small) { s.width = Math.round(c.width * z); s.height = Math.round(c.height * z); const g = s.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, s.width, s.height); }
-  const found = await import('./look.js').then((m) => m.findGarment(s, x, y)).catch(() => null); clearTimeout(slow); if (ui.photo !== c) return; const r = analyze(s, found); if (r) { enlarge(r.seg, c); await import('./bands.js').then(async (m) => { if (!m.tidy(r.seg)) return; const { touched } = await import('./lab.js'); r.seg.palette.forEach((_, k) => touched(r.seg, k)); }).catch(() => {}); } if (ui.photo !== c) return; $('.photo')?.classList.remove('busy');
+  const found = await import('./look.js').then((m) => m.findGarment(s, x, y)).catch(() => null); clearTimeout(slow); if (ui.photo !== c) return;
+  if (found) await import('./waist.js').then((m) => { // trousers and skirts under the sweater are left out, unless you tapped them
+    const under = m.waist(s, found), low = under && x !== undefined ? under[Math.min(s.height - 1, Math.floor(y * s.height)) * s.width + Math.min(s.width - 1, Math.floor(x * s.width))] : 0; if (under) for (let i = 0; i < found.length; i++) if (under[i] !== low) found[i] = 0; }).catch(() => {});
+  const r = analyze(s, found); if (r) { enlarge(r.seg, c); await Promise.all([import('./bands.js'), import('./motifs.js'), import('./lab.js')]).then(([b, m, { touched }]) => { if (b.tidy(r.seg) || m.small(r.seg)) r.seg.palette.forEach((_, k) => touched(r.seg, k)); }).catch(() => {}); } if (ui.photo !== c) return; $('.photo')?.classList.remove('busy');
   if (!r) { toast('Could not find the garment in this photo. Try one with a plain background.'); panel(); return; }
   const d = db.current; d.garment = 'classic'; d.zones = r.zones; d.pattern = r.pattern; d.shot = r.seg.palette.slice(); d.kept = []; d.still = []; d.feel = ''; d.ask = r.seg.ask || null; d.names = r.seg.names || null; ui.seg = r.seg; ui.share = null; ui.area = 'p0'; studio?.build(); $('.photo')?.closer?.();
   save(); keepShot(); refresh(); panel();
