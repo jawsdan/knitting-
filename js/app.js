@@ -952,7 +952,7 @@ const yarnsOf = () => { const d = db.current; d.yarns ||= {}; return (d.yarns[d.
 const onShot = () => !!(ui.onPhoto && ui.photo && ui.seg && db.current.shot);
 function areas() {
   const d = db.current, t = template();
-  if (onShot()) return d.shot.map((c, i) => ({ id: 'p' + i, label: d.shot.length > 1 ? 'Color ' + (i + 1) : 'Garment', color: c }));
+  if (onShot()) return d.shot.map((c, i) => ({ id: 'p' + i, label: d.names?.[i] || (d.shot.length > 1 ? 'Color ' + (i + 1) : 'Garment'), color: c }));
   if (t) return yarnsOf().map((c, i) => ({ id: 'c' + i, label: t.yarns[i], color: c }));
   const ribs = ['collar', 'cuffs', 'hem'].map((z) => ({ id: z, label: ZONE_LABEL[z], color: d.zones[z] }));
   if (!d.pattern) return [{ id: 'body', label: 'Body', color: d.zones.body }, { id: 'sleeves', label: 'Sleeves', color: d.zones.sleeves }, ...ribs];
@@ -976,7 +976,7 @@ function drawAlike(d) { if (d.pattern?.kind === 'photo') d.shot.forEach((c, i) =
 // Undo: call snap() before a change. `full` also keeps the areas of the photo.
 // Two areas became one: forget the color of the one that is gone.
 function joined(gone) {
-  const d = db.current; d.ask = null; d.shot.splice(gone, 1); if (d.still) d.still = d.still.filter((k) => k !== gone).map((k) => (k > gone ? k - 1 : k)); if (d.pattern?.kind === 'photo') d.pattern = null;
+  const d = db.current; d.ask = null; d.shot.splice(gone, 1); d.names?.splice(gone, 1); if (d.still) d.still = d.still.filter((k) => k !== gone).map((k) => (k > gone ? k - 1 : k)); if (d.pattern?.kind === 'photo') d.pattern = null;
   if (!ui.seg.palette[Number(ui.area.slice(1))]) ui.area = 'p0'; save(); keepShot(); refresh(); studio?.build(); panel();
 }
 function snap(full) { const g = ui.seg; ui.undo.push({ cur: JSON.stringify(db.current), photo: ui.photo, ...(full && g && { seg: { labels: g.labels.slice(), alpha: g.alpha.slice(), means: g.means.slice(), palette: g.palette.slice() } }) }); if (ui.undo.length > 15) ui.undo.shift(); const b = $('#st-undo'); if (b) b.disabled = false; }
@@ -1154,11 +1154,11 @@ async function readPhoto(c, x, y) {
   const slow = setTimeout(() => toast('Getting the photo tool ready. This only happens the first time.'), 2500);
   const { analyze, enlarge } = await import('./photo.js'), z = Math.min(1, 800 / Math.max(c.width, c.height)), s = c.small || document.createElement('canvas'); // areas are found in a smaller copy
   if (!c.small) { s.width = Math.round(c.width * z); s.height = Math.round(c.height * z); const g = s.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, s.width, s.height); }
-  const found = await import('./look.js').then((m) => m.findGarment(s, x, y)).catch(() => null); clearTimeout(slow); if (ui.photo !== c) return; const r = analyze(s, found); if (r) enlarge(r.seg, c); $('.photo')?.classList.remove('busy');
+  const found = await import('./look.js').then((m) => m.findGarment(s, x, y)).catch(() => null); clearTimeout(slow); if (ui.photo !== c) return; const r = analyze(s, found); if (r) { enlarge(r.seg, c); await import('./bands.js').then(async (m) => { if (!m.tidy(r.seg)) return; const { touched } = await import('./lab.js'); r.seg.palette.forEach((_, k) => touched(r.seg, k)); }).catch(() => {}); } if (ui.photo !== c) return; $('.photo')?.classList.remove('busy');
   if (!r) { toast('Could not find the garment in this photo. Try one with a plain background.'); panel(); return; }
-  const d = db.current; d.garment = 'classic'; d.zones = r.zones; d.pattern = r.pattern; d.shot = r.seg.palette.slice(); d.kept = []; d.still = []; d.feel = ''; d.ask = r.seg.ask || null; ui.seg = r.seg; ui.share = null; ui.area = 'p0'; studio?.build(); $('.photo')?.closer?.();
+  const d = db.current; d.garment = 'classic'; d.zones = r.zones; d.pattern = r.pattern; d.shot = r.seg.palette.slice(); d.kept = []; d.still = []; d.feel = ''; d.ask = r.seg.ask || null; d.names = r.seg.names || null; ui.seg = r.seg; ui.share = null; ui.area = 'p0'; studio?.build(); $('.photo')?.closer?.();
   save(); keepShot(); refresh(); panel();
-  toast(d.shot.length > 1 ? `Found ${d.shot.length} colors. Tap one in the photo, then pick a new one.` : 'Pick a new color for the garment');
+  toast(d.names ? 'Found the stripes. Pick a color for the main yarn, the stripes and what is between them.' : d.shot.length > 1 ? `Found ${d.shot.length} colors. Tap one in the photo, then pick a new one.` : 'Pick a new color for the garment');
 }
 // The photo on the stage: tap to choose an area, paint in Fix areas, drag the line in Compare, pinch to zoom.
 function showPhoto() {

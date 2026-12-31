@@ -15,7 +15,7 @@ function relief(seg) {
 
 // Gives area `k` the light or the dark stitches within `r` of the path. path: [[x, y], ...]. Returns how many pixels.
 export function trace(seg, path, r, k, dark) {
-  const { d, on, z, W, H } = relief(seg), at = new Map(), L = path.length;
+  const { on, W, H } = relief(seg), at = new Map(), L = path.length;
   for (let n = 0; n < L; n++) { // every pixel remembers the direction of the swipe where it passed closest
     const [x, y] = path[n], [ax, ay] = path[Math.max(0, n - 3)], [bx, by] = path[Math.min(L - 1, n + 3)], len = Math.hypot(bx - ax, by - ay) || 1, u = (bx - ax) / len, v = (by - ay) / len;
     for (let yy = Math.max(0, Math.floor(y - r)); yy <= Math.min(H - 1, y + r); yy++) for (let xx = Math.max(0, Math.floor(x - r)); xx <= Math.min(W - 1, x + r); xx++) {
@@ -23,6 +23,11 @@ export function trace(seg, path, r, k, dark) {
       const was = at.get(i); if (!was || m < was[0]) at.set(i, [m, u, v]);
     }
   }
+  return pick(seg, at, k, dark);
+}
+// `at`: for each pixel to look at, [anything, direction of the stripe there].
+export function pick(seg, at, k, dark, least = 24) {
+  const { d, on, z, W, H } = relief(seg);
   // along the stripe the fuzz evens out, across it stays sharp; dashes keep more of their own shape
   const s = dark ? -1 : 1, half = Math.round((dark ? 11 : 4) * z), step = Math.max(1, Math.round(z)), own = dark ? 0.25 : 0.7, val = new Map(), all = [];
   for (const [i, [, u, v]] of at) {
@@ -43,7 +48,7 @@ export function trace(seg, path, r, k, dark) {
     for (const j of [i - 1, i + 1, i - W, i + W, i - W - 1, i - W + 1, i + W - 1, i + W + 1]) if ((val.get(j) ?? -1) > limit) n++;
     if (n >= 4) put.push(i);
   }
-  return give(seg, put, k, 24 * z * z);
+  return give(seg, put, k, least * z * z);
 }
 
 // Hands the pixels to area `k`, without the tiny loose spots.

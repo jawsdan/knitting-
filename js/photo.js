@@ -9,10 +9,10 @@ export function loadPhoto(file, max = 800) {
   return new Promise((res, rej) => {
     const url = URL.createObjectURL(file), img = new Image();
     img.onload = () => {
-      const s = Math.min(1, max / Math.max(img.width, img.height));
+      const big = Math.max(img.width, img.height), s = big < 500 ? Math.min(4, max / big) : Math.min(1, max / big); // a tiny photo, such as a preview from a web page, is enlarged so there is something to work with
       const c = document.createElement('canvas');
       c.width = Math.max(1, Math.round(img.width * s)); c.height = Math.max(1, Math.round(img.height * s));
-      c.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0, c.width, c.height);
+      const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height); c.tiny = big < 500;
       URL.revokeObjectURL(url); res(c);
     };
     img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('bad image')); };
@@ -339,6 +339,11 @@ const lum = (c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
 function tones(seg) {
   const W = seg.orig.width, H = seg.orig.height, N = W * H, d = seg.orig.data, K = seg.means.length, inn = new Float32Array(N), q = new Float32Array(N), mean = seg.means.map((m) => Math.log(lum(m) + 10));
   for (let i = 0; i < N; i++) if (seg.labels[i] < K && seg.alpha[i]) { inn[i] = 1; q[i] = Math.log(lum([d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]) + 10) - mean[seg.labels[i]]; }
+  { // along the outline the wall behind shines through: there, keep to the light of the yarn just inside, or it turns into a pale rim
+    const e = Math.max(2, Math.round(Math.max(W, H) / 170)), full = boxMean(inn, W, H, e), core = new Float32Array(N), w = new Float32Array(N); for (let i = 0; i < N; i++) if (inn[i] && full[i] > 0.995) { w[i] = 1; core[i] = q[i]; }
+    const R = e * 3, m = boxMean(core, W, H, R), c = boxMean(w, W, H, R), m2 = boxMean(core.map((v) => v * v), W, H, R);
+    for (let i = 0; i < N; i++) if (inn[i] && !w[i] && c[i] > 0.02) { const p = m[i] / c[i], s = Math.sqrt(Math.max(0, m2[i] / c[i] - p * p)); q[i] = Math.max(p - 1.3 * s, Math.min(p + 0.5 * s, q[i])); }
+  }
   const r = Math.max(3, Math.round(Math.max(W, H) / 70)), a = boxMean(q, W, H, r), n = boxMean(inn, W, H, r), low = new Float32Array(N), det = new Float32Array(N), st = seg.means.map(() => [0, 0, 0, 0]);
   for (let i = 0; i < N; i++) if (inn[i]) { low[i] = a[i] / n[i]; det[i] = q[i] - low[i]; const s = st[seg.labels[i]]; s[0]++; s[1] += low[i]; s[2] += low[i] ** 2; s[3] += det[i] ** 2; }
   const mid = st.map((s) => s[1] / (s[0] || 1)), sl = st.map((s, k) => Math.sqrt(Math.max(1e-4, s[2] / (s[0] || 1) - mid[k] ** 2))), sd = st.map((s) => Math.sqrt(Math.max(1e-4, s[3] / (s[0] || 1))));
