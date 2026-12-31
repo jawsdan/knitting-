@@ -109,6 +109,7 @@ function formSheet({ title, fields, value = {}, onSave, onDelete, intro = '', to
       : x.type === 'textarea'
         ? `<textarea id="f-${x.key}" name="${x.key}" rows="3" placeholder="${esc(x.ph || '')}">${esc(v)}</textarea>`
         : `<input id="f-${x.key}" name="${x.key}" type="${x.type || 'text'}" value="${esc(v)}" placeholder="${esc(x.ph || '')}" ${x.req ? 'required' : ''} ${x.type === 'number' ? 'min="0" step="any" inputmode="decimal"' : ''} autocomplete="off">`;
+    if (x.type === 'color') return `<div class="field"><label for="f-${x.key}">${esc(x.label)}</label><div class="pick">${input}<button type="button" data-aim="${x.key}" aria-label="Scan the color with the camera">${I.camera}</button></div></div>`;
     return `<label class="field">${esc(x.label)}${input}</label>`;
   });
   const out = [];
@@ -127,6 +128,7 @@ function formSheet({ title, fields, value = {}, onSave, onDelete, intro = '', to
     });
     confirmTap($('[data-del]', el), () => { close(); onDelete(); save(); render(); });
     const cg = $('[data-care-guess]', el), form = $('form', el);
+    $$('[data-aim]', el).forEach((b) => (b.onclick = () => scanColor((hex) => { const i = form.elements[b.dataset.aim]; i.value = hex; i.dispatchEvent(new Event('input', { bubbles: true })); })));
     if (cg) {
       cg.onclick = () => { const c = careForFiber([form.elements.fiber?.value, form.elements.kind?.value, form.elements.name.value].join(' ')); if (c) putCare(form, c); else toast('Write the fiber first, for example wool or cotton'); };
       $$('.care-f select', el).forEach((s) => (s.onchange = () => { form.elements.care_guess.value = ''; $('[data-care-note]', el).textContent = 'Set by you.'; }));
@@ -373,6 +375,23 @@ function scanBarcode(done) {
   $('form', el).onsubmit = (e) => { e.preventDefault(); const d = $('input', el).value.replace(/\D/g, ''); if (d.length < 8 || d.length > 14) { toast('A barcode has 8 to 14 digits'); return; } use(d.length === 12 ? '0' + d : d); };
   import('./scan.js').then((s) => open && s.startCamera($('video', el), use)).then((s) => { if (open) stop = s; else s?.(); })
     .catch((e) => { if (open) $('#cam-s', el).textContent = e?.name === 'NotAllowedError' ? 'The camera is blocked. Allow it in your browser settings, or type the number below.' : 'The camera could not start. Type the number below.'; });
+}
+// Hold the ring over the yarn and its color is read live. Works from a photo too.
+function scanColor(done) {
+  const el = document.createElement('div'); el.className = 'viewer cam aim'; let a = null, open = true, now = null, white = false, note = 0;
+  el.innerHTML = `<header><button class="round" data-x aria-label="Close">${I.close}</button><b>Scan the color</b></header><div class="cam-v"><video playsinline muted></video><canvas hidden></canvas><i class="ring"></i><i class="dot-w" hidden></i><p id="cam-s" role="status">Fill the ring with yarn</p></div>
+    <div class="aim-f"><div><span class="shade" id="aim-c"></span><button class="btn block" id="aim-ok" disabled>Use this color</button></div><div class="two"><button class="btn sm ghost" id="aim-w" aria-pressed="false">Tap white paper</button><label class="btn sm ghost" for="aim-p" role="button">Use a photo</label></div><input type="file" id="aim-p" accept="image/*" hidden></div>`;
+  document.body.append(el); guard();
+  const say = (t, ms = 0) => { $('#cam-s', el).textContent = t; note = Date.now() + ms; }, box = $('.cam-v', el), w = $('#aim-w', el), press = (v) => { white = v; w.setAttribute('aria-pressed', v); };
+  const close = () => { open = false; a?.stop(); el.remove(); }; $('[data-x]', el).onclick = close;
+  const show = (s) => { now = s; $('#aim-ok', el).disabled = !s; $('#aim-c', el).style.background = s ? s.hex : ''; $('#aim-c', el).title = s?.hex || ''; if (s && !white && Date.now() > note) say(s.light < 0.004 ? 'It is dark here. More light gives a truer color.' : s.hot > 0.3 ? 'Too bright. Move out of the strong light.' : s.mixed > 0.075 ? 'Several colors in the ring. Move closer to one of them.' : s.white ? 'Adjusted to your light' : 'Fill the ring with yarn. For a truer color, lay something white beside it.'); };
+  w.onclick = () => { if (now?.white) { a.plain(); w.textContent = 'Tap white paper'; press(false); return; } press(!white); say(white ? 'Tap white paper that lies in the same light' : 'Fill the ring with yarn'); };
+  box.onclick = (e) => { if (!a) return; const b = box.getBoundingClientRect(), p = [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; if (!white) { a.move(p); return; }
+    if (a.white(p)) { press(false); w.textContent = 'Undo white'; say('Adjusted to your light', 1500); } else say('That spot is not white. Try white paper.'); };
+  $('#aim-ok', el).onclick = () => { const hex = now?.hex; if (!hex) return; close(); navigator.vibrate?.(30); done(hex); };
+  $('#aim-p', el).onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f || !a) return; const url = URL.createObjectURL(f); try { const img = await loadImage(url); if (!open) return; a.photo(img); press(false); w.textContent = 'Tap white paper'; say('Tap the yarn in the photo', 2500); } catch { toast('That file could not be opened as a photo'); } finally { URL.revokeObjectURL(url); } };
+  import('./shade.js').then(async (m) => { const t = await m.aim(box, $('.ring', el), $('.dot-w', el), show); if (!open) { t.stop(); return; } a = t; await a.start(); })
+    .catch((e) => { if (open) say(e?.name === 'NotAllowedError' ? 'The camera is blocked. Allow it in your browser settings, or use a photo.' : 'The camera could not start. Use a photo instead.', 6e5); });
 }
 const stashItem = (u) => db[u.t]?.find((x) => x.id === u.id);
 
@@ -1074,7 +1093,7 @@ function panel() {
   if (ui.mode === 'fix') { fixPanel(body, list); return; }
   if (ui.mode === 'colors') {
     const lamp = Array.isArray(d.light) ? 'white' : d.light || '', pair = onShot() && d.ask?.every((k) => ui.seg.palette[k]) ? d.ask : null;
-    body.innerHTML = (pair ? `<div class="ask" role="group" aria-label="Shadow or another yarn"><p>${pair.map((k) => `<i style="background:${esc(ui.seg.palette[k])}"></i>`).join('')}Same yarn, just in shadow?</p><button class="btn sm" id="ask-y">Yes, one color</button><button class="btn sm ghost" id="ask-n">No, two</button></div>` : '') + colorRows(list) + (onShot() ? `<div class="scroller" role="group" aria-label="Light in the photo"><span class="lbl">Light</span>${[['', 'As in photo'], ['white', ui.white ? 'Now tap it' : 'Tap something white'], ['off', 'Daylight']].map(([k, n]) => `<button class="chip ${(ui.white ? 'white' : lamp) === k ? 'on' : ''}" data-light="${k}" aria-pressed="${(ui.white ? 'white' : lamp) === k}">${n}</button>`).join('')}</div>` : '') + (onShot() ? `<div class="scroller" role="group" aria-label="Kind of yarn"><span class="lbl">Yarn type</span>${FEELS.map(([k, n]) => `<button class="chip ${(db.current.feel || '') === k ? 'on' : ''}" data-feel="${k}" aria-pressed="${(db.current.feel || '') === k}">${n}</button>`).join('')}</div>` : '') + (onPhoto ? `<div class="photo-pane"><label class="btn sm ghost" for="st-file">New photo</label>${onShot() ? '<button class="btn sm ghost" id="st-orig">Reset</button><button class="btn sm" id="st-dl">Share</button>' : ''}</div>` : '');
+    body.innerHTML = (pair ? `<div class="ask" role="group" aria-label="Shadow or another yarn"><p>${pair.map((k) => `<i style="background:${esc(ui.seg.palette[k])}"></i>`).join('')}Same yarn, just in shadow?</p><button class="btn sm" id="ask-y">Yes, one color</button><button class="btn sm ghost" id="ask-n">No, two</button></div>` : '') + colorRows(list) + (onShot() ? `<div class="scroller" role="group" aria-label="Light in the photo"><span class="lbl">Light</span>${[['', 'As in photo'], ['white', ui.white ? 'Now tap it' : 'Tap white paper'], ['off', 'Daylight']].map(([k, n]) => `<button class="chip ${(ui.white ? 'white' : lamp) === k ? 'on' : ''}" data-light="${k}" aria-pressed="${(ui.white ? 'white' : lamp) === k}">${n}</button>`).join('')}</div>` : '') + (onShot() ? `<div class="scroller" role="group" aria-label="Kind of yarn"><span class="lbl">Yarn type</span>${FEELS.map(([k, n]) => `<button class="chip ${(db.current.feel || '') === k ? 'on' : ''}" data-feel="${k}" aria-pressed="${(db.current.feel || '') === k}">${n}</button>`).join('')}</div>` : '') + (onPhoto ? `<div class="photo-pane"><label class="btn sm ghost" for="st-file">New photo</label>${onShot() ? '<button class="btn sm ghost" id="st-orig">Reset</button><button class="btn sm" id="st-dl">Share</button>' : ''}</div>` : '');
     bindColorRows(body);
     if (pair) { $('#ask-y').onclick = async () => { const L = await import('./lab.js'); snap(true); L.join(ui.seg, ...pair); joined(pair[1]); toast('Now one color'); }; $('#ask-n').onclick = () => { snap(); d.ask = null; save(); panel(); }; }
     $$('[data-light]', body).forEach((b) => (b.onclick = () => { const k = b.dataset.light; if (k === 'white') { ui.white = !ui.white; if (ui.white) { ui.compare = false; toast('Tap paper, a wall or yarn that is white in real life'); } } else { ui.white = false; snap(); d.light = k; save(); refresh(); } panel(); }));
@@ -1285,6 +1304,7 @@ window.addEventListener('popstate', (e) => {
   if (!e.state) { fromHash(); return; } // the address was changed by hand
   if (e.state.up) { guard(); render(); return; }
   const top = $$('.viewer').at(-1);
+  const cam = $('.viewer.cam'); if (cam && $('.scrim')) { $('[data-x]', cam).click(); guard(); return; } // back to the form behind the camera
   if ($('.scrim')) { $('#sheet-root').innerHTML = ''; go(tab, ui.open); } else if (top) { $('[data-x]', top).click(); go(tab, ui.open); } else go(ui.open ? tab : 'home');
 });
 history.replaceState(history.state || { root: 1 }, '', location.href);

@@ -205,13 +205,18 @@ h3 { font-size: 17px; }
 .care-l { display: flex; align-items: center; gap: 8px; }
 .care-l svg, .care svg { width: 26px; height: 26px; flex: none; fill: none; stroke: var(--green); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .care { display: flex; flex-direction: column; gap: 10px; } .care div { display: flex; align-items: center; gap: 12px; font-weight: 700; } .care p { margin: 2px 0 0; }
-.cam { background: #17120e; }
+.viewer.cam { background: #17120e; z-index: 60; }
 .cam-v { flex: 1; position: relative; min-height: 0; overflow: hidden; display: grid; place-items: center; }
 .cam-v video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .cam-v i { position: relative; width: 78%; max-width: 400px; aspect-ratio: 1.8; border: 3px solid var(--moss); border-radius: 24px; box-shadow: 0 0 0 100vmax rgba(20, 12, 8, .45); }
 .cam-v p { position: absolute; bottom: 14px; left: 20px; right: 20px; margin: 0; color: #fff; text-align: center; font-weight: 700; }
 .cam-f { flex: none; display: flex; gap: 10px; padding: 12px 14px calc(var(--safe-b) + 14px); background: var(--cream); }
 .cam-f input { flex: 1; min-width: 0; border: 1.5px solid var(--sand); border-radius: 14px; padding: 0 14px; min-height: 48px; background: var(--field); }
+.pick { display: flex; gap: 8px; } .pick input { flex: 1; min-width: 0; } .pick button { flex: none; width: 52px; height: 48px; border-radius: 14px; background: var(--moss); color: var(--on); display: grid; place-items: center; } .pick svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.aim canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; } .aim [hidden] { display: none; }
+.cam-v .ring, .cam-v .dot-w { position: absolute; aspect-ratio: 1; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; } .cam-v .ring { width: 104px; border: 4px solid #fff; box-shadow: 0 0 0 2px rgba(20, 12, 8, .55), inset 0 0 0 2px rgba(20, 12, 8, .35); } .cam-v .dot-w { width: 26px; border: 3px solid var(--moss); box-shadow: 0 0 0 2px #fff; }
+.aim .cam-v p { background: rgba(20, 12, 8, .62); border-radius: 14px; padding: 9px 14px; pointer-events: none; }
+.aim-f { flex: none; display: grid; gap: 10px; padding: 12px 14px calc(var(--safe-b) + 14px); background: var(--cream); } .aim-f > div:first-child { display: flex; gap: 12px; align-items: center; } .shade { flex: none; width: 60px; height: 60px; border-radius: 18px; border: 2px solid rgba(0, 0, 0, .15); } .aim-f [aria-pressed=true] { background: var(--moss); color: var(--on); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .counter { display: flex; align-items: center; justify-content: center; gap: 18px; }
 .counter b { font-family: var(--display); font-weight: 600; font-size: 60px; min-width: 2.2ch; text-align: center; font-variant-numeric: tabular-nums; }
