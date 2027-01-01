@@ -81,8 +81,8 @@ function toast(msg) {
 
 function sheet(html, mount) {
   const root = $('#sheet-root');
-  root.innerHTML = `<div class="scrim"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`;
-  const close = () => { root.innerHTML = ''; };
+  root.innerHTML = `<div class="scrim"><div class="sheet" role="dialog" aria-modal="true">${html.includes('id="shop-x"') ? '' : `<button class="round sheet-x" type="button" aria-label="Close">${I.close}</button>`}${html}</div></div>`;
+  const close = () => { root.innerHTML = ''; }; if ($('.sheet-x', root)) $('.sheet-x', root).onclick = close;
   $('.scrim', root).addEventListener('click', (e) => { if (e.target.classList.contains('scrim')) close(); });
   mount?.($('.sheet', root), close); guard();
   return close;
@@ -704,14 +704,26 @@ function pastYarn(p, u) {
     ],
     mount: (el) => {
       const form = $('form', el), f = form.elements; if (u) form.dataset.old = 1; form.addEventListener('input', (e) => { e.target.dataset.touched = 1; e.target.classList.remove('filled'); }); let own = u?.y && db.yarn.find((y) => y.id === u.y);
-      f.n.closest('.two').insertAdjacentHTML('afterend', '<label class="tick" id="off"><input type="checkbox" name="off" value="1"><span></span></label><input type="hidden" name="y">');
-      const link = (y) => { own = y; f.y.value = y ? y.id : ''; const have = y ? fine((Number(y.skeins) || 0) + (u?.y === y.id ? u.off || 0 : 0)) : 0; $('#off', el).hidden = !(have > 0); if (!(have > 0)) f.off.checked = false; else $('#off span', el).textContent = `Take it off my stash too (${amount('yarn', y, have)} there)`; };
+      f.n.closest('.two').insertAdjacentHTML('afterend', '<div class="stack tight" id="rem"><b>Or write what is left</b><div class="two"><label class="field">Full skeins<input name="ln" type="number" min="0" step="any" inputmode="decimal" placeholder="0"></label><label class="field">+ grams<input name="lg" type="number" min="0" step="any" inputmode="decimal" placeholder="0"></label></div><p class="muted" id="rem-s" role="status" hidden></p></div><label class="tick" id="off"><input type="checkbox" name="off" value="1"><span></span></label><input type="hidden" name="y">');
+      let have = 0, wrong = ''; const say = (t) => { $('#rem-s', el).textContent = t; $('#rem-s', el).hidden = !t; };
+      const link = (y) => { own = y; f.y.value = y ? y.id : ''; have = y ? fine((Number(y.skeins) || 0) + (u?.y === y.id ? u.off || 0 : 0)) : 0; f.ln.value = f.lg.value = ''; wrong = ''; say('');
+        $('#rem', el).hidden = !(have > 0); f.ln.closest('label').hidden = !!y && y.grams > 0 && !whole(y, have); f.lg.closest('label').hidden = !(y?.grams > 0); f.lg.closest('label').firstChild.data = f.ln.closest('label').hidden ? 'Grams' : '+ grams';
+        $('#off', el).hidden = !(have > 0); if (!(have > 0)) f.off.checked = false; else $('#off span', el).textContent = `Take it off my stash too (${amount('yarn', y, have)} there)`; };
       link(own || null); f.off.checked = !!u?.off; yarnPicker(form, u, link);
+      // What is left tells what was used, and then the stash follows along.
+      form.addEventListener('input', (e) => {
+        const t = e.target; if (t === f.n || t === f.g || (t === f.off && !f.off.checked)) { f.ln.value = f.lg.value = ''; wrong = ''; say(''); return; }
+        if ((t !== f.ln && t !== f.lg) || !own) return; if (f.ln.value === '' && f.lg.value === '') { f.n.value = f.g.value = ''; wrong = ''; say(''); return; }
+        const q = { skeins: 0, grams: own.grams }, used = fine(have - (Number(f.ln.value) || 0) - (own.grams > 0 ? (Number(f.lg.value) || 0) / own.grams : 0));
+        wrong = used < -0.004 ? `There is only ${amount('yarn', own, have)} in your stash` : used < 0.004 ? 'That is all of it, so nothing was used' : ''; f.n.value = f.g.value = '';
+        if (!wrong) { f.n.value = whole(q, used) || ''; f.g.value = Math.round(bit(q, used) * (own.grams || 0) * 10) / 10 || ''; if (own.grams > 0) f.grams.value = own.grams; else f.n.value = used; f.off.checked = true; }
+        say(wrong || `You used ${amount('yarn', q, used)}. Your stash changes to ${used > have - 0.004 ? 'used up' : amount('yarn', own, fine(have - used))}.`);
+      });
       const stop = (e, text, k) => { e.preventDefault(); e.stopPropagation(); toast(text); f[k].focus(); };
-      el.addEventListener('submit', (e) => { if (!(Number(f.n.value) + Number(f.g.value) > 0)) stop(e, 'Write how much you used', 'n'); else if (f.g.value > 0 && !(Number(f.grams.value) > 0)) stop(e, 'Write what one full skein weighs', 'grams'); }, true);
+      el.addEventListener('submit', (e) => { if (wrong) stop(e, wrong, f.ln.closest('label').hidden ? 'lg' : 'ln'); else if (!(Number(f.n.value) + Number(f.g.value) > 0)) stop(e, 'Write how much you used', 'n'); else if (f.g.value > 0 && !(Number(f.grams.value) > 0)) stop(e, 'Write what one full skein weighs', 'grams'); }, true);
     },
     onSave: (o) => {
-      o.n = fine(o.n + (o.g ? o.g / o.grams : 0)); delete o.g; if (u) delete u.unit; o.taken = o.n;
+      o.n = fine(o.n + (o.g ? o.g / o.grams : 0)); delete o.g; delete o.ln; delete o.lg; if (u) delete u.unit; o.taken = o.n;
       unlink(u); const y = db.yarn.find((q) => q.id === o.y), off = y && o.off ? Math.min(o.n, Number(y.skeins) || 0) : 0; if (y) y.skeins = fine(y.skeins - off); o.off = off; o.care = y?.care || careForFiber(o.fiber || o.name) || undefined;
       if (u) { Object.assign(u, o); toast('Saved'); return; }
       const x = { t: 'yarn', id: uid(), past: true, ...o }; p.uses.push(x); openShop([x]);
