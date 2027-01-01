@@ -222,6 +222,7 @@ h3 { font-size: 17px; }
 .found [data-y] i { float: right; width: 40px; height: 40px; border-radius: 50%; margin: 0 0 0 12px; border: 1.5px solid rgba(0, 0, 0, .14); }
 .mix { display: grid; place-items: center; height: 30px; border-radius: 10px; font-size: 13px; color: #33221b; text-shadow: 0 0 5px #fff, 0 0 5px #fff, 0 0 3px #fff; } .mix[hidden] { display: none; }
 .found.picked { padding: 14px; background: color-mix(in srgb, var(--moss) 18%, var(--field)); } .found.picked p { margin: 0 0 10px; font-weight: 700; } .found.picked .btn { gap: 8px; } .found.picked svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.field[hidden] { display: none; }
 .field small, .left-r small { font-size: 13px; font-weight: 600; opacity: .8; } .field small:empty, .left-r small:empty { display: none; }
 .left-r { display: grid; gap: 10px; border: 1.5px solid var(--sand); border-radius: 20px; padding: 14px; } .left-r .unit, .scrap .unit { flex-wrap: wrap; gap: 8px 10px; font-weight: 600; } .left-r input, .scrap input { border: 1.5px solid var(--sand); border-radius: 14px; padding: 0 14px; min-height: 48px; background: var(--field); } .left-r .chip { margin-left: auto; }
 .scrap { display: grid; gap: 12px; } .scrap p { margin: 0; }
@@ -308,6 +309,7 @@ h3 { font-size: 17px; }
 
 /* ---------- project page, pattern page and guide ---------- */
 .scroller.flush { margin: -4px -16px; }
+.by-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .grid3 button { aspect-ratio: 1; border-radius: 14px; background: var(--sand) center / cover; }
 .timer { display: flex; align-items: center; justify-content: space-between; }

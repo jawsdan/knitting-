@@ -149,14 +149,15 @@ const sorted = (list, key = 'name') => {
   return ui.sort === 'az' ? l.sort((a, b) => (a[key] || '').localeCompare(b[key] || '')) : l.sort((a, b) => (b.at || 0) - (a.at || 0));
 };
 // The yarn stash under headings: [heading, yarns]. Type and color are the same as in the yarn shop.
-const LOTS = [[10, '10 skeins or more'], [5, '5 to 9 skeins'], [2, '2 to 4 skeins'], [1, '1 skein'], [0, 'Less than 1 skein']];
+const LOTS = [[10, '10 skeins or more'], [5, '5 to 9 skeins'], [2, '2 to 4 skeins'], [1, '1 skein']];
 function stashGroups(list, by) {
   const n = (x) => Number(x.skeins) || 0, put = (names, of) => names.map((g) => [g, list.filter((x) => of(x) === g)]).filter(([, l]) => l.length);
   if (by === 'type') return put(ORDER, kindOf).map(([g, l]) => [g, l.sort((a, b) => COLORS.indexOf(shelfOf(a)) - COLORS.indexOf(shelfOf(b)))]);
   if (by === 'color') return put(COLORS, shelfOf);
+  if (by === 'rest') return [['Leftovers', list.filter(isRest)]];
   if (by !== 'amount') return [['', list]];
   list.sort((a, b) => (ui.few ? n(a) - n(b) : n(b) - n(a)));
-  const l = put(LOTS.map(([, t]) => t), (x) => LOTS.find(([least]) => n(x) >= least)[1]); return ui.few ? l.reverse() : l;
+  const l = put([...LOTS.map(([, t]) => t), 'Leftovers'], (x) => (isRest(x) ? 'Leftovers' : LOTS.find(([least]) => n(x) >= least)[1])); return ui.few ? l.reverse() : l;
 }
 const skeinSum = (l) => { const n = round(l.reduce((s, x) => s + Number(x.skeins), 0)); return `${fmt(n)} ${META.yarn.unit({}, n)}`; };
 function bindSearch() {
@@ -234,7 +235,7 @@ const STASH_FIELDS = {
   ],
 };
 const CODE_KEYS = ['name', 'brand', 'weight', 'meters', 'grams', 'needles', 'fiber', 'gauge', 'shade', 'colors', 'care']; // what a barcode remembers (not dye lot)
-const pickKeys = (o) => Object.fromEntries(CODE_KEYS.filter((k) => o[k] && (k !== 'care' || hasCare(o.care))).map((k) => [k, structuredClone(o[k])]));
+const pickKeys = (o) => Object.fromEntries(CODE_KEYS.filter((k) => o[k] && (k !== 'care' || hasCare(o.care)) && !(k === 'grams' && o.loose)).map((k) => [k, structuredClone(o[k])]));
 // Printed yarn keeps all its colors. A color you pick yourself afterwards replaces them.
 function setPrint(form, colors) {
   const c = form.elements.color, was = form.elements.colors.value, strip = $('.mix', form); form.elements.colors.value = colors || ''; strip.hidden = !colors; strip.style.background = colors ? paint({ colors }) : '';
@@ -308,7 +309,9 @@ const km = (l) => { const m = l.reduce((s, u) => s + u.n * (u.meters || 0), 0); 
 // Yarn is counted in skeins, but part of a skein is shown in grams, which is what a kitchen scale says.
 const fine = (n) => Math.round(n * 10000) / 10000;
 const grams = (x, n = x.skeins) => (Number(x.grams) > 0 ? Math.round((Number(n) || 0) * x.grams) : 0);
-const amount = (t, x, n = x[META[t].amount]) => (t === 'yarn' && grams(x, n) && Math.abs(n - Math.round(n)) > 0.004 ? `${grams(x, n)} g` : `${fmt(n)} ${META[t].unit(x, n)}`);
+// Leftovers are kept in grams. Without the weight of a full skein, 50 g is used for counting skeins (`loose`).
+const isRest = (x) => !!x.rest || (x.skeins > 0 && x.skeins < 0.996);
+const amount = (t, x, n = x[META[t].amount]) => (t === 'yarn' && x.rest ? `${grams(x, n)} g` : t === 'yarn' && grams(x, n) && Math.abs(n - Math.round(n)) > 0.004 ? `${grams(x, n)} g` : `${fmt(n)} ${META[t].unit(x, n)}`);
 const inFull = (x) => amount('yarn', x) + (grams(x) && !amount('yarn', x).endsWith(' g') ? ` (${grams(x)} g)` : '');
 function takeOut(kind, x) { // yarn or fabric that was used without a project
   const k = META[kind].amount, have = Number(x[k]) || 0, yarn = kind === 'yarn', scale = yarn && grams(x) > 0;
@@ -361,17 +364,23 @@ function editStash(kind, x, preset) {
   const status = (el, t) => { $('#scan-s', el).textContent = t; };
   formSheet({
     title: x ? x.name : `Add ${META[kind].one}`, value: x || preset, fields: STASH_FIELDS[kind],
-    intro: kind === 'yarn' ? `<div class="two"><button class="btn sm" type="button" id="scan-c">${I.code}Scan barcode</button><label class="btn sm ghost" for="scan-p" role="button">${I.camera}Photo of label</label></div><input type="file" id="scan-p" accept="image/*" hidden><p class="muted" id="scan-s" role="status">${preset?.barcode ? 'New barcode. Take a photo of the label to fill in the rest. Next time the barcode is enough.' : 'Let the app fill in the form for you.'}</p>` : '',
+    intro: kind === 'yarn' ? `<div class="seg wide" role="group" aria-label="How do you count it?"><button type="button" data-rest="">Full skeins</button><button type="button" data-rest="1">Leftovers</button></div><div class="two"><button class="btn sm" type="button" id="scan-c">${I.code}Scan barcode</button><label class="btn sm ghost" for="scan-p" role="button">${I.camera}Photo of label</label></div><input type="file" id="scan-p" accept="image/*" hidden><p class="muted" id="scan-s" role="status">${preset?.barcode ? 'New barcode. Take a photo of the label to fill in the rest. Next time the barcode is enough.' : 'Let the app fill in the form for you.'}</p>` : '',
     top: x && x[META[kind].amount] > 0 ? `<button class="btn block" type="button" id="take">I used this ${kind === 'yarn' ? 'yarn' : 'material'}</button>` : '',
     mount: (el, close) => {
       const form = $('form', el); if (x) form.dataset.old = 1; if ($('#take', el)) $('#take', el).onclick = () => { close(); takeOut(kind, x); };
       form.addEventListener('input', (e) => { e.target.dataset.touched = 1; e.target.classList.remove('filled'); });
       if (kind !== 'yarn') return;
       yarnPicker(form, (x || preset)?.colors);
-      const sk = form.elements.skeins, note = document.createElement('small'); sk.after(note); const weigh = () => { const g = (sk.value || 0) * (form.elements.grams.value || 0); note.textContent = g ? `${Math.round(g)} g in all` : ''; }; form.addEventListener('input', weigh); form.addEventListener('click', () => setTimeout(weigh)); weigh();
+      const from = x || preset || {}, full = form.elements.grams, fullLabel = full.closest('label').firstChild; let rest = false; if (from.loose) full.value = '';
+      form.elements.skeins.closest('label').insertAdjacentHTML('afterend', '<label class="field" hidden>Grams left<input name="left" type="number" min="0" step="any" inputmode="decimal" placeholder="35" autocomplete="off"><small></small></label><input type="hidden" name="rest">');
+      const left = form.elements.left, about = left.nextElementSibling; if (x) left.value = Math.round(x.skeins * (x.grams || 0) * 10) / 10 || (x.rest ? 0 : '');
+      const count = (r) => { rest = r; $$('[data-rest]', el).forEach((b) => { const on = !!b.dataset.rest === r; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); left.closest('label').hidden = !r; form.elements.skeins.closest('label').hidden = r; fullLabel.data = r ? 'Full skein weighs (g)' : 'Grams per skein'; full.placeholder = r ? 'If you know it' : ''; form.elements.rest.value = r ? 1 : ''; };
+      $$('[data-rest]', el).forEach((b) => (b.onclick = () => count(!!b.dataset.rest))); count(!!from.rest || (!!x && isRest(x)));
+      el.addEventListener('submit', (e) => { const stop = (text, i) => { e.preventDefault(); e.stopPropagation(); toast(text); i.focus(); }; if (!rest) return; if (left.value === '' || (!x && !(left.value > 0))) stop('Write how many grams you have', left); else if (form.elements.meters.value > 0 && !(full.value > 0)) stop('Write what a full skein weighs, so the meters are right', full); }, true);
+      const sk = form.elements.skeins, note = document.createElement('small'); sk.after(note); const weigh = () => { const g = (sk.value || 0) * (form.elements.grams.value || 0); note.textContent = g ? `${Math.round(g)} g in all` : ''; const m = (left.value / form.elements.grams.value) * form.elements.meters.value; about.textContent = m > 0 && m < 1e6 ? `About ${Math.round(m)} m` : ''; }; form.addEventListener('input', weigh); form.addEventListener('click', () => setTimeout(weigh)); weigh();
       const gotCode = (code) => {
         const known = !x && db.yarn.find((y) => y.barcode === code), info = db.codes[code];
-        if (known) { close(); alreadyHave(known, code); return; }
+        if (known) { close(); alreadyHave(known, code, rest); return; }
         form.elements.barcode.value = code;
         status(el, info ? `Found it: ${info.name}. ${fillForm(form, info) ? 'The form is filled in.' : ''}` : 'New barcode. Take a photo of the label to fill in the rest. Next time the barcode is enough.');
       };
@@ -392,7 +401,7 @@ function editStash(kind, x, preset) {
         finally { URL.revokeObjectURL(url); el.classList.remove('busy'); }
       };
     },
-    onSave: (o) => { if (o.barcode !== undefined) { o.barcode = o.barcode.replace(/\D/g, ''); if (o.barcode.length === 12) o.barcode = '0' + o.barcode; if (o.barcode) db.codes[o.barcode] = pickKeys(o); } if (x) Object.assign(x, o); else db[kind].push({ id: uid(), at: Date.now(), ...o }); toast('Saved'); },
+    onSave: (o) => { if (o.barcode !== undefined) { o.barcode = o.barcode.replace(/\D/g, ''); if (o.barcode.length === 12) o.barcode = '0' + o.barcode; if (o.barcode) db.codes[o.barcode] = pickKeys(o); } if (kind === 'yarn') { const g = Number(o.left) || 0; o.rest = o.rest === '1'; o.loose = o.rest && !(o.grams > 0); delete o.left; if (o.rest) { if (o.loose) o.grams = 50; o.skeins = fine(g / o.grams); } } if (x) Object.assign(x, o); else db[kind].push({ id: uid(), at: Date.now(), ...o }); toast('Saved'); },
     onDelete: x ? () => { for (const p of db.projects) for (const u of p.uses) if (u.id === x.id) u.care = x.care; db[kind] = db[kind].filter((y) => y !== x); } : null, // projects keep the washing advice
   });
 }
@@ -427,11 +436,11 @@ function yarnPicker(form, colors) {
     if (document.activeElement === name) show();
   });
 }
-function alreadyHave(y, code) {
+function alreadyHave(y, code, rest) {
   sheet(`<h2>You already have this</h2><div class="card item"><span class="dot" style="background:${esc(paint(y))}"></span><span class="txt"><b>${esc(y.name)}</b><span>${esc(inFull(y))} in your stash</span></span></div>
     <button class="btn block" data-n="1">Add 1 skein</button><button class="btn ghost block" data-new>Add as another color or dye lot</button><button class="btn ghost block" data-see>Open it</button>`, (el, close) => {
-    $('[data-n]', el).onclick = () => { y.skeins = fine((Number(y.skeins) || 0) + 1); save(); close(); render(); toast(`${y.name}: ${amount('yarn', y)}`); };
-    $('[data-new]', el).onclick = () => { close(); editStash('yarn', null, { ...(db.codes[code] || pickKeys(y)), barcode: code }); };
+    $('[data-n]', el).onclick = () => { y.skeins = fine((Number(y.skeins) || 0) + 1); y.rest = false; save(); close(); render(); toast(`${y.name}: ${amount('yarn', y)}`); };
+    $('[data-new]', el).onclick = () => { close(); editStash('yarn', null, { ...(db.codes[code] || pickKeys(y)), barcode: code, rest }); };
     $('[data-see]', el).onclick = () => { close(); editStash('yarn', y); };
   });
 }
@@ -595,7 +604,10 @@ function addUse(p) {
   if (!free.length) { toast('Add yarn or fabric to your stash first'); return; }
   formSheet({
     title: 'Add from stash', fields: [{ key: 'ref', label: 'Material', type: 'select', options: free }, { key: 'n', label: 'How much do you expect to use?', type: 'number', def: 1 }],
-    onSave: (o) => { const [t, id] = o.ref.split(':'); p.uses.push({ t, id, n: o.n, name: stashItem({ t, id }).name }); },
+    mount: (el) => { // leftovers are counted in grams here too
+      const { ref, n } = $('form', el).elements, label = n.closest('label').firstChild, show = () => { const [t, id] = ref.value.split(':'), x = stashItem({ t, id }), r = t === 'yarn' && x.rest; label.data = r ? 'How many grams do you expect to use?' : 'How much do you expect to use?'; n.value = r ? grams(x) : 1; }; ref.onchange = show; show();
+    },
+    onSave: (o) => { const [t, id] = o.ref.split(':'), x = stashItem({ t, id }); if (t === 'yarn' && x.rest) o.n = fine(o.n / x.grams); p.uses.push({ t, id, n: o.n, name: stashItem({ t, id }).name }); },
   });
 }
 function finish(p) {
@@ -629,7 +641,7 @@ function whatIsLeft(p) {
       const per = u.t === 'yarn' ? Number(x.grams) || Number(f['g' + i]?.value) : 1; if (!per) return `Write what one full skein of ${x.name} weighs`;
       const left = v / per; return left < 0 ? 'Write a number above 0' : left > have + 0.0001 ? `You had ${u.t === 'yarn' ? `${Math.round(have * per)} g` : amount(u.t, x)} of ${x.name}. Check the number` : fine(have - left);
     };
-    const show = () => list.forEach((q) => { const n = used(q), t = $(`[data-sum="${q.i}"]`, el), per = Number(q.x.grams) || Number(f['g' + q.i]?.value); t.textContent = f['u' + q.i].value === '' ? '' : typeof n === 'string' ? n : q.u.t === 'yarn' ? `You used ${per ? `${Math.round(n * per)} g, ` : ''}${fmt(n)} ${META.yarn.unit(q.x, n)}` : `You used ${amount(q.u.t, q.x, n)}`; });
+    const show = () => list.forEach((q) => { const n = used(q), t = $(`[data-sum="${q.i}"]`, el), per = Number(q.x.grams) || Number(f['g' + q.i]?.value); t.textContent = f['u' + q.i].value === '' ? '' : typeof n === 'string' ? n : q.u.t === 'yarn' ? `You used ${per ? `${Math.round(n * per)} g` : ''}${q.x.rest ? '' : `${per ? ', ' : ''}${fmt(n)} ${META.yarn.unit(q.x, n)}`}` : `You used ${amount(q.u.t, q.x, n)}`; });
     $('form', el).oninput = show; $$('[data-none]', el).forEach((b) => (b.onclick = () => { f['u' + b.dataset.none].value = 0; show(); }));
     $('#later', el).onclick = () => { close(); finished(p); };
     $('form', el).onsubmit = (e) => {
@@ -1057,7 +1069,7 @@ const screens = {
   },
 
   stash() {
-    const k = ui.stash, M = META[k], list = sorted(db[k]), by = db.stashBy || '';
+    const k = ui.stash, M = META[k], list = sorted(db[k]), by = db.stashBy || '', rest = k === 'yarn' && by === 'rest', add = () => editStash(k, null, rest ? { rest: true } : undefined);
     const row = (x) => `<button class="card item" data-id="${x.id}"><span class="dot" style="background:${esc(paint(x))}"></span><span class="txt"><b>${esc(x.name)}</b><span>${esc((k === 'yarn' ? [x.brand, x.weight, x.meters ? `${x.meters} m` : '', x.care?.wash === 'hand' ? 'hand wash' : ''] : [x.kind, x.size]).filter(Boolean).join(' · '))}</span></span>${M.amount ? `<span class="pill ${x[M.amount] > 0 ? 'idle' : 'wip'}">${x[M.amount] > 0 ? esc(amount(k, x)) : 'Used up'}</span>` : ''}</button>`, left = list.filter((x) => !M.amount || x[M.amount] > 0), gone = list.filter((x) => !left.includes(x));
     const skeins = db.yarn.reduce((s, y) => s + (Number(y.skeins) || 0), 0), meters = db.yarn.reduce((s, y) => s + (y.skeins * y.meters || 0), 0);
     view.innerHTML = `<div class="page">
@@ -1065,11 +1077,11 @@ const screens = {
       <div class="seg wide">${[['yarn', 'Yarn'], ['mats', 'Fabric'], ['tools', 'Tools']].map(([s, l]) => `<button data-s="${s}" class="${s === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${k === 'yarn' ? `<div class="stats"><div><b>${fmt(skeins)}</b><span>skeins</span></div><div><b>${fmt(Math.round(meters))}</b><span>meters</span></div><button id="pile"><b>${fmt(usedSum(usedYarn()))}</b><span>used ›</span></button></div>` : ''}
       ${searchBar('Search your stash')}
-      ${k === 'yarn' && db.yarn.length > 1 ? chips([['', ui.sort === 'az' ? 'A to Z' : 'Newest'], ['type', 'Type'], ['color', 'Color'], ['amount', 'Amount']], by, 'by') : ''}
-      ${list.length ? (k === 'tools' ? toolCase(list) : `${(k === 'yarn' ? stashGroups(left, by) : [['', left]]).filter(([, l]) => l.length).map(([g, l]) => `${g ? `<div class="shelf"><h2>${esc(g)}</h2><span>${by === 'amount' ? l.length : skeinSum(l)}</span></div>` : ''}<div class="list">${l.map(row).join('')}</div>`).join('')}${gone.length ? `<div class="shelf"><h2>Used up</h2><span>${gone.length}</span></div><div class="list gone">${gone.map(row).join('')}</div>` : ''}`)
+      ${k === 'yarn' && (db.yarn.length > 1 || by) ? chips([['', ui.sort === 'az' ? 'A to Z' : 'Newest'], ['type', 'Type'], ['color', 'Color'], ['amount', 'Amount'], ['rest', 'Leftovers']], by, 'by').replace('scroller flush', 'by-row') : ''}
+      ${list.length ? (k === 'tools' ? toolCase(list) : `${(k === 'yarn' ? stashGroups(left, by) : [['', left]]).filter(([, l]) => l.length).map(([g, l]) => `${g ? `<div class="shelf"><h2>${esc(g)}</h2><span>${by === 'amount' ? l.length : by === 'rest' ? `${l.reduce((s, x) => s + grams(x), 0)} g` : skeinSum(l)}</span></div>` : ''}<div class="list">${l.map(row).join('')}</div>`).join('')}${rest && !left.some(isRest) ? '<p class="muted">No leftovers here yet. Tap + and write how many grams you have.</p>' : ''}${gone.length && !rest ? `<div class="shelf"><h2>Used up</h2><span>${gone.length}</span></div><div class="list gone">${gone.map(row).join('')}</div>` : ''}`)
         : `<div class="dashed"><h2>${ui.q ? 'Nothing matches' : 'Nothing here yet'}</h2><button class="btn" id="add2">Add ${M.one}</button></div>`}
     </div>`;
-    if ($('#pile')) $('#pile').onclick = toShop; $('#add').onclick = () => editStash(k); if ($('#add2')) $('#add2').onclick = () => editStash(k);
+    if ($('#pile')) $('#pile').onclick = toShop; $('#add').onclick = add; if ($('#add2')) $('#add2').onclick = add;
     $$('[data-by]').forEach((b) => (b.onclick = () => { db.stashBy = b.dataset.by; save(); render(); }));
     $$('[data-s]').forEach((b) => (b.onclick = () => { ui.stash = b.dataset.s; ui.q = ''; render(); }));
     $$('[data-id]').forEach((b) => (b.onclick = () => editStash(k, db[k].find((y) => y.id === b.dataset.id))));
