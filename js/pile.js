@@ -8,7 +8,14 @@ const mix = (hex, to, k) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(hex.s
 const safe = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : '#d8c4a8');
 // Printed yarn has several colors, as a list with commas. Everything else has one.
 const several = (u) => { const l = String(u.colors || '').split(',').filter((c) => /^#[0-9a-f]{6}$/i.test(c)).map((c) => c.toLowerCase()); l.photo = photoOf(u.colors); return l.length > 1 ? l : null; };
-export const paint = (u) => { const l = several(u || {}); return l ? `${l.photo ? `url(${l.photo}) center / cover, ` : ''}linear-gradient(135deg, ${l.map((c, i) => `${c} ${Math.round((i + 0.2) * 100 / l.length)}% ${Math.round((i + 0.8) * 100 / l.length)}%`).join(', ')})` : u?.color || ''; };
+export const paint = (u) => { const l = several(u || {}); return l ? `${l.photo ? `url(${l.photo}) center / cover, ` : ''}linear-gradient(135deg, ${l.map((c, i) => `${c} ${Math.round((i + 0.2) * 100 / l.length)}% ${Math.round((i + 0.8) * 100 / l.length)}%`).join(', ')})` : weave(u); };
+// Yarn in one color gets the light and shadow of real strands over its color, as thick or thin as the yarn is. Fabric stays plain.
+const weave = (u) => {
+  if (!/^#[0-9a-f]{6}$/i.test(u?.color || '')) return ''; if (u.kind || u.t === 'mats') return u.color;
+  const look = kindOf(u) === FLUFFY ? 'fluffy' : /bulky|aran/i.test(u.weight || '') ? 'thick' : /lace|fingering/i.test(u.weight || '') ? 'fine' : 'medium';
+  return `url(img/yarn-${look}.webp) center / cover, ${visible(u.color)}`;
+};
+const visible = (c) => { const l = [1, 3, 5].reduce((n, i) => n + parseInt(c.slice(i, i + 2), 16), 0) / 765; return l < 0.3 ? mix(c, '#8d8078', 0.3 - l) : c; }; // the strands show in black yarn too
 export const shelfOf = (u) => (several(u) ? 'Multicolor' : colorOf(u.color));
 // The balls are rendered pictures of wound yarn (img/balls). The plain ones hold only light and shadow, and lie over a shape in the
 // color of the yarn, so every color works. Six are smooth, three are fluffy (mohair). Prints have a ball of their own.
@@ -19,8 +26,7 @@ const picture = (name) => `<image href="img/balls/${name}.webp" x="-26.5" y="-26
 const sort = (i, kind) => (kind === FLUFFY ? 6 + (i % 3) : [0, 3, 1, 5, 2, 4][i % 6]); // neighbors are never the same ball
 function ball(c, l, v) {
   if (l?.photo) return picture(l.photo.match(/([^/]+)\.webp$/)[1]);
-  const glow = [1, 3, 5].reduce((n, i) => n + parseInt(c.slice(i, i + 2), 16), 0) / 765, fill = glow < 0.3 ? mix(c, '#8d8078', 0.3 - glow) : c; // black yarn has visible strands too
-  return `<path d="${OUTLINE}" fill="${fill}"/>${picture(v)}`;
+  return `<path d="${OUTLINE}" fill="${visible(c)}"/>${picture(v)}`;
 }
 const turn = (i, l) => (l?.photo && i % 2 ? ' scale(-1 1)' : ''); // a print has one ball, so every other one is mirrored
 

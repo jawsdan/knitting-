@@ -1271,7 +1271,7 @@ function colorRows(list) {
       ${list.map((a) => `<button class="chip ${a.id === ui.area ? 'on' : ''}" data-a="${a.id}"><i style="background:${esc(a.color)}"></i>${a.label}${d_still(a) ? ' <small>as is</small>' : pct ? ` <small>${Math.round(pct[Number(a.id.slice(1))] * 100)}%</small>` : ''}</button>`).join('')}</div>
     <div class="scroller"><label class="sw custom" title="Any color"><input type="color" id="st-custom" value="${esc(cur || '#7f9fe0')}" aria-label="Pick any color"></label>${onShot() && list.length > 1 ? `<button class="chip ${d_still(list.find((a) => a.id === ui.area) || list[0]) ? 'on' : ''}" id="st-still">Leave as is</button>` : ''}
       ${SWATCHES.map((c) => `<button class="sw ${c === cur ? 'on' : ''}" data-c="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}</div>
-    ${own.length ? `<div class="scroller" aria-label="Colors from my yarn"><span class="lbl">My yarn</span>${own.map((y) => `<button class="chip ${y.color.toLowerCase() === cur ? 'on' : ''}" data-c="${esc(y.color)}"><i style="background:${esc(paint(y))}"></i>${esc(called(y))}</button>`).join('')}</div>` : ''}`;
+    ${own.length ? `<div class="scroller" aria-label="Colors from my yarn"><span class="lbl">My yarn</span>${own.map((y) => `<button class="chip ${y.color.toLowerCase() === cur ? 'on' : ''}" data-c="${esc(y.color)}"><i style="background:${esc(y.colors ? paint(y) : y.color)}"></i>${esc(called(y))}</button>`).join('')}</div>` : ''}`;
 }
 function bindColorRows(body) {
   $$('[data-a]', body).forEach((b) => (b.onclick = () => { ui.area = b.dataset.a; panel(); }));
