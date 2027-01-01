@@ -422,9 +422,9 @@ function editStash(kind, x, preset) {
   formSheet({
     title: x ? x.name : `Add ${META[kind].one}`, value: x || preset, fields: STASH_FIELDS[kind],
     intro: kind === 'yarn' ? `<div class="seg wide" role="group" aria-label="How do you count it?"><button type="button" data-rest="">Full skeins</button><button type="button" data-rest="1">Scraps</button></div><div class="two"><button class="btn sm" type="button" id="scan-c">${I.code}Scan barcode</button><label class="btn sm ghost" for="scan-p" role="button">${I.camera}Photo of label</label></div><input type="file" id="scan-p" accept="image/*" hidden><p class="muted" id="scan-s" role="status">${preset?.barcode ? 'New barcode. Take a photo of the label to fill in the rest. Next time the barcode is enough.' : 'Let the app fill in the form for you.'}</p>` : '',
-    top: x && x[META[kind].amount] > 0 ? `<button class="btn block" type="button" id="take">I used this ${kind === 'yarn' ? 'yarn' : 'material'}</button>` : '',
+    top: x && x[META[kind].amount] > 0 ? `<button class="btn block" type="button" id="take">I used this ${kind === 'yarn' ? 'yarn' : 'material'}</button>${kind === 'yarn' ? `<button class="btn ghost block" type="button" id="hold">${esc(heldBy(x).length ? `Reserved for ${heldBy(x).map((h) => h.name).join(', ')}` : 'Reserve for a project')}</button>` : ''}` : '',
     mount: (el, close) => {
-      const form = $('form', el); if (x) form.dataset.old = 1; if ($('#take', el)) $('#take', el).onclick = () => { close(); takeOut(kind, x); };
+      const form = $('form', el); if (x) form.dataset.old = 1; if ($('#take', el)) $('#take', el).onclick = () => { close(); takeOut(kind, x); }; if ($('#hold', el)) $('#hold', el).onclick = () => { close(); reserveYarn(x); };
       form.addEventListener('input', (e) => { e.target.dataset.touched = 1; e.target.classList.remove('filled'); });
       if (kind !== 'yarn') return;
       yarnPicker(form, x || preset || {});
@@ -467,7 +467,7 @@ function editStash(kind, x, preset) {
       };
     },
     onSave: (o) => { if (o.barcode !== undefined) { o.barcode = o.barcode.replace(/\D/g, ''); if (o.barcode.length === 12) o.barcode = '0' + o.barcode; if (o.barcode) db.codes[o.barcode] = pickKeys(o); } if (kind === 'yarn') { const g = Number(o.left) || 0; o.rest = o.rest === '1'; o.loose = o.rest && !(o.grams > 0); delete o.left; if (o.rest) { if (o.loose) o.grams = 50; o.skeins = fine(g / o.grams); } else if (g && o.grams > 0) o.skeins = fine(o.skeins + g / o.grams); } if (x) Object.assign(x, o); else { db[kind].push({ id: uid(), at: Date.now(), ...o }); if (kind === 'yarn') recall(o); } const both = kind === 'yarn' && whole(o) && o.grams > 0 ? grams(o, bit(o)) : 0; if (kind === 'yarn' && tab === 'stash') { if (isRest(o)) ui.stash = 'scraps'; else if (!both || !x) ui.stash = 'yarn'; } toast(both ? `Saved. ${both} g of it is under Scraps` : 'Saved'); }, // show the tab it is in
-    onDelete: x ? () => { for (const p of db.projects) for (const u of p.uses) if (u.id === x.id) u.care = x.care; db[kind] = db[kind].filter((y) => y !== x); } : null, // projects keep the washing advice
+    onDelete: x ? () => { for (const p of db.projects) for (const u of p.uses) if (u.id === x.id) u.care = x.care; db[kind] = db[kind].filter((y) => y !== x); for (const p of db.patterns) if (p.holds) { p.holds = p.holds.filter((h) => h.id !== x.id); if (!p.holds.length) delete p.holds; } } : null, // projects keep the washing advice
   });
 }
 // The yarn chosen last is first in the list next time, so more colors of it are quick to add.
@@ -543,14 +543,63 @@ function scanColor(done) {
 const stashItem = (u) => db[u.t]?.find((x) => x.id === u.id);
 
 // Does the stash cover this pattern? null = the pattern has no amounts to compare.
+/* ---------- reserved yarn ---------- */
+// Yarn can be kept for a pattern (`holds` of the pattern) or for a project that is not finished (its `uses`). It stays in the stash until it is used.
+function heldBy(y) {
+  const out = []; let left = Number(y.skeins) || 0;
+  const add = (type, of, name, n) => { n = Math.min(Number(n) || 0, left); left = fine(left - n); out.push({ type, of, name, n }); };
+  for (const p of db.projects) if (p.status !== 'Finished') for (const u of p.uses) if (u.t === 'yarn' && u.id === y.id) add('project', p, p.name, u.n);
+  for (const p of db.patterns) for (const h of p.holds || []) if (h.id === y.id) add('pattern', p, p.name, h.n);
+  return out;
+}
+// What is free, or kept for this pattern already.
+const spare = (y, pt) => fine((Number(y.skeins) || 0) - heldBy(y).filter((h) => !pt || (h.type === 'pattern' ? h.of !== pt : h.of.patternId !== pt.id)).reduce((s, h) => s + h.n, 0));
+const amountOf = (y, n) => amount('yarn', y, n);
+const release = (y, h) => { if (h.type === 'pattern') { h.of.holds = h.of.holds.filter((q) => q.id !== y.id); if (!h.of.holds.length) delete h.of.holds; } else h.of.uses = h.of.uses.filter((u) => u.id !== y.id); };
+// Two fields, full skeins and grams, filled in with n. Scraps have only grams, and without the weight of a skein there are only skeins.
+const amountIn = (y, n) => `<div class="two">${y.rest ? '' : `<label class="field">Skeins<input name="n" type="number" min="0" step="any" inputmode="decimal" placeholder="0" value="${whole(y, n) || (y.grams > 0 ? '' : n || '')}"></label>`}${y.grams > 0 ? `<label class="field">${y.rest ? 'Grams' : '+ grams'}<input name="g" type="number" min="0" step="any" inputmode="decimal" placeholder="0" value="${grams(y, bit(y, n)) || ''}"></label>` : ''}</div>`;
+const readAmount = (f, y) => { const n = (Number(f.n?.value) || 0) + (Number(f.g?.value) || 0) / (y.grams || 1), free = spare(y); return n > 0 && n > free && n - free < 0.02 ? free : fine(n); };
+const tooMuch = (n, y) => (!(n > 0) ? 'Write how much to reserve' : n > spare(y) + 0.004 ? (spare(y) > 0 ? `You only have ${amountOf(y, spare(y))} free` : 'All of this yarn is reserved already') : '');
+function keep(y, type, of, n) {
+  const list = type === 'pattern' ? (of.holds ||= []) : of.uses, old = list.find((q) => q.id === y.id);
+  if (old) old.n = fine(old.n + n); else list.push(type === 'pattern' ? { id: y.id, n } : { t: 'yarn', id: y.id, n, name: called(y) });
+}
+// From the yarn: keep it for a pattern, a project, or something new that becomes a planned project.
+function reserveYarn(y) {
+  const held = heldBy(y), free = spare(y), open = db.projects.filter((p) => p.status !== 'Finished'), opt = (t, l) => l.map((x) => `<option value="${t}:${x.id}">${esc(x.name)}</option>`).join('');
+  sheet(`<h2>Reserve this yarn</h2><p class="sub">${esc(hued(y))}: ${esc(amountOf(y))}${held.length ? `, ${free > 0 ? `${esc(amountOf(y, free))} free` : 'all reserved'}` : ''}</p>
+    ${held.length ? `<div class="list">${held.map((h, i) => `<div class="card item"><span class="txt"><b>${esc(h.name)}</b><span>${esc(amountOf(y, h.n))} · ${h.type}</span></span><button class="btn sm ghost" type="button" data-free="${i}">Release</button></div>`).join('')}</div>` : ''}
+    ${free > 0 ? `<form class="stack" novalidate><label class="field">What is it for?<select name="to"><option value="new">Something new</option>${db.patterns.length ? `<optgroup label="Patterns">${opt('pattern', db.patterns)}</optgroup>` : ''}${open.length ? `<optgroup label="Projects">${opt('project', open)}</optgroup>` : ''}</select></label>
+    <label class="field" id="r-new">What will you make?<input name="name" autocomplete="off" placeholder="Blue raglan sweater"></label>${amountIn(y, free)}<button class="btn block" type="submit">Reserve</button></form>` : ''}`, (el, close) => {
+    $$('[data-free]', el).forEach((b) => (b.onclick = () => { release(y, held[b.dataset.free]); save(); close(); render(); reserveYarn(y); toast('The yarn is free again'); }));
+    const form = $('form', el); if (!form) return; const f = form.elements; f.to.onchange = () => { $('#r-new', el).hidden = f.to.value !== 'new'; };
+    form.onsubmit = (e) => {
+      e.preventDefault(); const n = readAmount(f, y), bad = tooMuch(n, y); if (bad) { toast(bad); return; }
+      const [type, id] = f.to.value.split(':'); let of;
+      if (type === 'new') { const name = f.name.value.trim(); if (!name) { toast('Write what you will make'); f.name.focus(); return; } of = { id: uid(), at: Date.now(), ms: 0, name, craft: 'Knitting', status: 'Planned', uses: [], photos: [], log: [], counters: [{ id: uid(), name: UNIT.Knitting, n: 0, goal: 0 }] }; db.projects.push(of); }
+      else of = (type === 'pattern' ? db.patterns : db.projects).find((x) => x.id === id);
+      keep(y, type === 'pattern' ? 'pattern' : 'project', of, n); save(); close(); render(); toast(`Reserved for ${of.name}`);
+    };
+  });
+}
+// From the pattern: choose which yarn to keep for it.
+function reserveFor(pt) {
+  const list = db.yarn.filter((y) => spare(y) > 0).sort((a, b) => (b.weight === pt.weight) - (a.weight === pt.weight));
+  if (!list.length) { toast(db.yarn.length ? 'All your yarn is reserved or used up' : 'Add yarn to your stash first'); return; }
+  const start = (y) => { const need = pt.meters && y.meters ? Math.ceil(pt.meters / y.meters) : 0; return need ? Math.min(need, spare(y)) : spare(y); };
+  sheet(`<h2>Reserve yarn</h2><p class="sub">For ${esc(pt.name)}</p><form class="stack" novalidate><label class="field">Yarn from your stash<select name="y">${list.map((y) => `<option value="${y.id}">${esc(hued(y))} (${esc(amountOf(y, spare(y)))} free)</option>`).join('')}</select></label><div id="r-n"></div><button class="btn block" type="submit">Reserve</button></form>`, (el, close) => {
+    const form = $('form', el), f = form.elements, cur = () => list.find((y) => y.id === f.y.value), show = () => { $('#r-n', el).innerHTML = amountIn(cur(), start(cur())); }; f.y.onchange = show; show();
+    form.onsubmit = (e) => { e.preventDefault(); const y = cur(), n = readAmount(f, y), bad = tooMuch(n, y); if (bad) { toast(bad); return; } keep(y, 'pattern', pt, n); save(); close(); render(); toast(`Reserved for ${pt.name}`); };
+  });
+}
 function match(pt) {
   const need = Number(pt.meters) || 0, fab = Number(pt.fabric) || 0;
   if (!need && !fab) return null;
   const msg = []; let ok = true, best = null;
   if (need) {
-    const c = db.yarn.filter((y) => (!pt.weight || y.weight === pt.weight) && y.meters > 0 && y.skeins > 0).map((y) => ({ y, m: y.meters * y.skeins })).sort((a, b) => a.m - b.m);
+    const c = db.yarn.map((y) => ({ y, n: spare(y, pt) })).filter(({ y, n }) => (!pt.weight || y.weight === pt.weight) && y.meters > 0 && n > 0).map(({ y, n }) => ({ y, n, m: y.meters * n })).sort((a, b) => a.m - b.m);
     const one = c.find((x) => x.m >= need), sum = c.reduce((s, x) => s + x.m, 0);
-    if (one) { best = one.y; msg.push(`You have enough ${one.y.name} (${grams(one.y) ? `${grams(one.y)} g, ` : ''}${fmt(Math.round(one.m))} m, and it takes ${fmt(need)} m)`); }
+    if (one) { best = one.y; msg.push(`You have enough ${one.y.name} (${grams(one.y, one.n) ? `${grams(one.y, one.n)} g, ` : ''}${fmt(Math.round(one.m))} m, and it takes ${fmt(need)} m)`); }
     else { ok = false; msg.push(sum >= need ? 'You have enough yarn in total, but not enough of any single one' : `You need ${fmt(need - sum)} m more ${pt.weight ? `${pt.weight} ` : ''}yarn`); }
   }
   if (fab) {
@@ -606,6 +655,7 @@ function editProject(p, preset = {}) {
       if (o.done) p.doneAt = noon(o.done); delete o.done;
       if (p) { if (o.patternId !== (p.patternId || '')) delete p.guide; Object.assign(p, o); if (p.status === 'Planned') stopTimer(p); toast('Saved'); return; }
       const n = { id: uid(), at: Date.now(), ms: 0, uses: [], photos: [], log: [], ...preset, ...o, counters: [{ id: uid(), name: UNIT[o.craft], n: 0, goal: 0 }] };
+      const pt = db.patterns.find((x) => x.id === o.patternId); if (pt?.holds) { for (const h of pt.holds) { const y = db.yarn.find((x) => x.id === h.id); if (y && !n.uses.some((u) => u.id === h.id)) n.uses.push({ t: 'yarn', id: y.id, n: h.n, name: called(y) }); } delete pt.holds; } // what was reserved for the pattern comes along
       db.projects.push(n); go('projects', n.id); toast('Project added');
     },
     onDelete: p ? () => { p.photos.forEach(fileDel); for (const u of p.uses) if (u.t === 'yarn' && u.taken > 0) db.used.push({ id: uid(), name: called(u), color: u.color || stashItem(u)?.color, colors: u.color ? u.colors : stashItem(u)?.colors, meters: u.meters || stashItem(u)?.meters, fiber: u.fiber || stashItem(u)?.fiber, n: u.taken, at: p.doneAt || Date.now() }); db.projects = db.projects.filter((x) => x !== p); go(p.status === 'Finished' ? 'finished' : 'projects'); } : null,
@@ -666,7 +716,7 @@ function editCounter(p, c) {
   });
 }
 function addUse(p) {
-  const free = ['yarn', 'mats'].flatMap((t) => db[t].filter((x) => !p.uses.some((u) => u.id === x.id)).map((x) => [`${t}:${x.id}`, `${hued(x)} (${amount(t, x)})`]));
+  const free = ['yarn', 'mats'].flatMap((t) => db[t].filter((x) => !p.uses.some((u) => u.id === x.id)).map((x) => [`${t}:${x.id}`, `${hued(x)} (${amount(t, x)}${t === 'yarn' && spare(x) < x.skeins - 0.004 ? `, ${spare(x) > 0 ? `${amount(t, x, spare(x))} free` : 'all reserved'}` : ''})`]));
   if (!free.length) { toast('Add yarn or fabric to your stash first'); return; }
   formSheet({
     title: 'Add from stash', fields: [{ key: 'ref', label: 'Material', type: 'select', options: free }, { key: 'n', label: 'How much do you expect to use?', type: 'number', def: 1 }],
@@ -772,7 +822,7 @@ function projectPage(p) {
       <div class="counter"><button class="minus" data-c="${c.id}" data-d="-1" aria-label="${esc(c.name)} minus 1" ${done ? 'disabled' : ''}>−</button><b>${c.n}</b><button data-c="${c.id}" data-d="1" aria-label="${esc(c.name)} plus 1" ${done ? 'disabled' : ''}>+</button></div>
       ${c.goal ? `<div class="bar"><i style="width:${Math.min(100, (c.n / c.goal) * 100)}%"></i></div>` : ''}</div>`).join('')}`}
     <div class="head"><h2>Materials</h2>${done ? '<button class="btn sm" id="past">Add yarn</button>' : '<button class="btn sm" id="use">From stash</button>'}</div>
-    ${p.uses.length ? `<div class="list">${p.uses.map((u, i) => { const x = stashItem(u); if (u.past) return `<div class="card item"><button class="item grow" data-past="${i}"><span class="dot" style="background:${esc(paint(u))}"></span><span class="txt"><b>${esc(hued(u))}</b><span>used ${esc(amount('yarn', u, u.taken))}</span></span><i class="pen">${I.pen}</i></button></div>`; return `<div class="card item"><span class="dot" style="background:${esc(paint(x) || paint(u) || '#ccc')}"></span><span class="txt"><b>${esc(x ? hued(x) : u.name)}</b><span>${done ? 'used' : 'using'} ${x ? esc(amount(u.t, x, done ? u.taken ?? u.n : u.n)) : fmt(done ? u.taken ?? u.n : u.n)}${x ? ` · ${esc(amount(u.t, x))} in stash` : ' · removed from stash'}</span></span>${done ? '' : `<button class="x" data-ru="${i}" aria-label="Remove">${I.close}</button>`}</div>`; }).join('')}</div>` : `<p class="muted">${esc(p.yarn || (done ? 'Add the yarn you used, and it gets its own place in your yarn shop.' : 'Link yarn or fabric and it comes off your stash when you finish.'))}</p>`}
+    ${p.uses.length ? `<div class="list">${p.uses.map((u, i) => { const x = stashItem(u); if (u.past) return `<div class="card item"><button class="item grow" data-past="${i}"><span class="dot" style="background:${esc(paint(u))}"></span><span class="txt"><b>${esc(hued(u))}</b><span>used ${esc(amount('yarn', u, u.taken))}</span></span><i class="pen">${I.pen}</i></button></div>`; return `<div class="card item"><span class="dot" style="background:${esc(paint(x) || paint(u) || '#ccc')}"></span><span class="txt"><b>${esc(x ? hued(x) : u.name)}</b><span>${done ? 'used' : p.status === 'Planned' ? 'reserved' : 'using'} ${x ? esc(amount(u.t, x, done ? u.taken ?? u.n : u.n)) : fmt(done ? u.taken ?? u.n : u.n)}${x ? ` · ${esc(amount(u.t, x))} in stash` : ' · removed from stash'}</span></span>${done ? '' : `<button class="x" data-ru="${i}" aria-label="Remove">${I.close}</button>`}</div>`; }).join('')}</div>` : `<p class="muted">${esc(p.yarn || (done ? 'Add the yarn you used, and it gets its own place in your yarn shop.' : 'Link yarn or fabric and it comes off your stash when you finish.'))}</p>`}
     <div class="head"><h2>How to wash it</h2><button class="btn sm ghost" id="care">Edit</button></div>${careCard(p)}
     ${done ? '' : `<div class="head"><h2>Photos</h2><label class="btn sm" for="ph">Add photo</label><input type="file" id="ph" accept="image/*" multiple hidden></div>
     <div class="grid3">${p.photos.map((id) => `<button data-ph="${id}" aria-label="View photo"></button>`).join('')}</div>`}
@@ -1034,32 +1084,71 @@ function editPattern(p) {
 function shelves(list) {
   const by = CRAFTS.map((c) => [c, list.filter((p) => (p.craft || 'Knitting') === c)]).filter(([, l]) => l.length); return by.length > 1 ? by : [['', list]];
 }
+/* ---------- find patterns ---------- */
+// The app opens the search of the site. The pattern stays with its designer: only the link, the name and the designer are saved here.
+const webLink = (s) => { try { const u = new URL(String(s || '').trim()); return /^https?:$/.test(u.protocol) ? u.href : ''; } catch { return ''; } };
+const nameOf = (link) => { try { const t = decodeURIComponent(new URL(link).pathname.split('/').filter(Boolean).at(-1) || '').replace(/\.\w+$/, '').replace(/-\d+$/, ''); return /[a-z]{3}/i.test(t) && /[-_]/.test(t) || /\/library\//.test(link) ? t.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) : ''; } catch { return ''; } };
+const SITES = [
+  ['Ravelry', 'The biggest collection. You need a free account.', (q) => { const o = new URLSearchParams(); if (/knit|crochet/i.test(q.craft)) o.set('craft', q.craft.toLowerCase()); if (q.free) o.set('availability', 'free'); if (q.weight) o.set('weight', q.weight.toLowerCase()); if (q.text) o.set('query', q.text); o.set('sort', 'best'); return 'https://www.ravelry.com/patterns/search#' + o; }],
+  ['DROPS Design', 'Free patterns for DROPS yarn.', (q) => web(q, 'site:garnstudio.com')],
+  ['The whole web', 'Every shop and blog, through Google.', (q) => web(q)],
+];
+const web = (q, site = '') => 'https://www.google.com/search?' + new URLSearchParams({ q: [q.free && !site && 'free', q.craft.toLowerCase(), q.text, q.weight, 'pattern', site].filter(Boolean).join(' ') });
+function findPage() {
+  const q = ui.find ||= { text: '', craft: 'Knitting', weight: '', free: true }, ready = db.yarn.filter((y) => spare(y) > 0 && y.weight);
+  view.innerHTML = `<div class="page"><div class="head"><h1>Patterns</h1><button class="round" id="add" aria-label="New pattern">${I.plus}</button></div>${patternTabs('find')}
+    <form class="card stack" id="find"><label class="field">What do you want to make?<input name="text" type="search" value="${esc(q.text)}" placeholder="Sweater, hat, baby blanket…" autocomplete="off"></label>
+      <div class="rchips">${CRAFTS.slice(0, 4).map((c) => `<label class="rchip"><input type="radio" name="craft" value="${c}" ${c === q.craft ? 'checked' : ''}><span>${c}</span></label>`).join('')}</div>
+      <label class="field">Yarn weight<select name="weight"><option value="">Any</option>${WEIGHTS.map((w) => `<option${w === q.weight ? ' selected' : ''}>${w}</option>`).join('')}</select></label>
+      ${ready.length ? `<label class="field">Or start from a yarn you have<select name="from"><option value="">Choose yarn</option>${ready.map((y) => `<option value="${y.id}"${y.id === q.from ? ' selected' : ''}>${esc(hued(y))} (${esc(amountOf(y, spare(y)))})</option>`).join('')}</select></label>` : ''}
+      <label class="tick"><input type="checkbox" name="free" ${q.free ? 'checked' : ''}><span>Only free patterns</span></label></form>
+    <h2>Search on</h2><div class="list">${SITES.map(([n, t], i) => `<a class="card item" data-site="${i}" target="_blank" rel="noopener"><span class="txt"><b>${n}</b><span class="wrap">${t}</span></span><span class="pill">Search ›</span></a>`).join('')}</div>
+    <div class="card promo"><div class="grow"><h3>Found one you like?</h3><p>Copy the link to the pattern and save it here. You can add the PDF too, it stays on your phone.</p><button class="btn sm" id="save-link">Save a pattern</button></div></div></div>`;
+  const form = $('#find'), f = form.elements, aim = () => { q.text = f.text.value.trim(); q.craft = f.craft.value; q.weight = f.weight.value; q.free = f.free.checked; $$('[data-site]').forEach((a) => (a.href = SITES[a.dataset.site][2](q))); };
+  form.oninput = form.onchange = (e) => { if (e.target === f.from) { q.from = f.from.value; f.weight.value = db.yarn.find((y) => y.id === q.from)?.weight || ''; } else if (e.target === f.weight && f.from) { f.from.value = q.from = ''; } aim(); };
+  form.onsubmit = (e) => { e.preventDefault(); document.activeElement.blur(); }; aim();
+  $('#add').onclick = () => editPattern(); $('#save-link').onclick = () => saveLink(q.craft); bindTabs();
+}
+const patternTabs = (on) => `<div class="seg wide">${[['mine', 'My patterns'], ['find', 'Find patterns']].map(([k, l]) => `<button data-pt="${k}" class="${k === on ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+const bindTabs = () => $$('[data-pt]').forEach((b) => (b.onclick = () => { ui.pat = b.dataset.pt; ui.q = ''; view.scrollTop = 0; render(); }));
+function saveLink(craft) {
+  formSheet({
+    title: 'Save a pattern', fields: [{ key: 'link', label: 'Link', type: 'url', ph: 'https://www.ravelry.com/patterns/…', req: true }, { key: 'name', label: 'Name', ph: 'Filled in from the link if it can', req: true }, { key: 'designer', label: 'Designer', ph: 'Who made it?' }, { key: 'craft', label: 'Craft', type: 'select', options: CRAFTS, def: craft }],
+    mount: (el) => { const { link, name } = $('form', el).elements; name.oninput = () => { name.dataset.mine = name.value ? 1 : ''; }; link.oninput = () => { if (!name.dataset.mine) name.value = nameOf(link.value); }; },
+    onSave: (o) => {
+      o.link = webLink(o.link) || o.link; const old = db.patterns.find((p) => p.link === o.link); if (old) { go('patterns', old.id); toast('You have this pattern already'); return; }
+      const p = { id: uid(), at: Date.now(), ...o, kind: 'Other', level: 'Unspecified' }; db.patterns.push(p); ui.pat = 'mine'; go('patterns', p.id); toast('Pattern saved');
+    },
+  });
+}
 function patternPage(p) {
   const m = match(p), rows = [['Sizes', p.sizes], ['Yarn weight', p.weight], ['Yarn needed', p.meters && `${fmt(p.meters)} m`], ['Fabric', p.fabric && `${fmt(p.fabric)} m`], ['Gauge', p.gauge], ['Tools', p.tools], ['Materials', p.yarn], ['Notes', p.notes]].filter(([, v]) => v);
-  const link = /^https?:\/\//i.test(p.link || '') ? p.link : '';
+  const link = webLink(p.link);
   view.innerHTML = `<div class="page">
     <div class="top"><button class="round" id="back" aria-label="Back">${I.back}</button><span class="pill idle">${esc(p.craft || 'Knitting')}</span><button class="round" id="edit" aria-label="Edit">${I.pen}</button></div>
     ${p.thumb ? `<img class="bigcover" src="${p.thumb}" alt="">` : ''}
     <div><h1>${esc(p.name)}</h1><p class="sub">${esc([p.designer, p.kind, p.level !== 'Unspecified' && p.level].filter(Boolean).join(' · '))}</p></div>
     <div class="card fit ${m ? (m.ok ? 'yes' : 'nope') : ''}">${m ? `<b>${m.ok ? 'You can make this now' : 'Not enough in your stash'}</b><span>${esc(m.text)}.</span>` : '<b>Does your stash cover it?</b><span>Edit the pattern and enter meters of yarn or fabric, and the app will check.</span>'}</div>
     ${db.yarn.some((y) => grams(y)) ? `<div class="card scrap"><b>Do I have enough of the color?</b><label class="unit"><input id="need" type="number" min="0" step="any" inputmode="decimal" value="${esc(p.need || '')}" placeholder="30"><span>grams needed of one color</span></label><div class="list" id="need-l"></div></div>` : ''}
+    <div class="card keep"><b>${p.holds ? 'Reserved yarn' : 'Know which yarn you will use?'}</b>${p.holds ? `<div class="list">${p.holds.map((h) => { const y = db.yarn.find((x) => x.id === h.id); return y ? `<div class="item"><span class="dot" style="background:${esc(paint(y))}"></span><span class="txt"><b>${esc(hued(y))}</b><span>${esc(amountOf(y, heldBy(y).find((q) => q.of === p)?.n || 0))}${y.meters ? ` · ${fmt(Math.round(h.n * y.meters))} m` : ''}</span></span><button class="x" data-free="${y.id}" aria-label="Release">${I.close}</button></div>` : ''; }).join('')}</div>` : '<span>Reserve it, so you do not use it for something else.</span>'}<button class="btn sm ghost" id="keep">${p.holds ? 'Reserve more' : 'Reserve yarn'}</button></div>
     <button class="btn hot block" id="start">Start project</button>
     <div class="two"><button class="btn sm" id="guide">Open guide</button><button class="btn sm ghost" id="queue">${p.queue ? 'In queue ✓' : 'Want to make'}</button></div>
-    <div class="two">${p.pdf ? '<button class="btn sm ghost" id="pdf">View PDF</button>' : ''}<button class="btn sm ghost" id="chart">${I.ruler}${chartOf(p) ? `Chart: row ${chartOf(p).row} of ${chartOf(p).rows} · repeat ${chartOf(p).rep}` : 'Chart ruler'}</button></div>
+    <div class="two">${p.pdf ? '<button class="btn sm ghost" id="pdf">View PDF</button>' : link ? '<button class="btn sm ghost" id="add-pdf">Add the PDF</button>' : ''}<button class="btn sm ghost" id="chart">${I.ruler}${chartOf(p) ? `Chart: row ${chartOf(p).row} of ${chartOf(p).rows} · repeat ${chartOf(p).rep}` : 'Chart ruler'}</button></div>
     ${rows.length ? `<dl class="card facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
-    ${link ? `<a class="btn sm ghost" href="${esc(link)}" target="_blank" rel="noopener">Open link</a>` : ''}</div>`;
+    ${link ? `<a class="btn sm ghost" href="${esc(link)}" target="_blank" rel="noopener">${/(^|\.)ravelry\.com$/.test(new URL(link).hostname) ? 'Open on Ravelry' : 'Open link'}</a>` : ''}</div>`;
   const enough = () => { // without a number the meters of the pattern decide
-    const list = db.yarn.filter((y) => grams(y) && (!p.weight || !y.weight || y.weight === p.weight)).map((y) => ({ y, g: grams(y), need: p.need || (p.meters && y.meters ? Math.ceil((p.meters / y.meters) * y.grams) : 0) })).filter((q) => q.need).sort((a, b) => (b.g >= b.need) - (a.g >= a.need) || a.g - b.g);
-    $('#need-l').innerHTML = list.length ? list.slice(0, 12).map(({ y, g, need }) => `<div class="item"><span class="dot" style="background:${esc(paint(y))}"></span><span class="txt"><b>${esc(hued(y))}</b><span>${g} g left</span></span><span class="pill ${g >= need ? '' : 'wip'}">${g >= need ? 'Enough' : `${need - g} g short`}</span></div>`).join('') : `<p class="muted">${p.need || p.meters ? `No ${esc(p.weight || '')} yarn in your stash.` : 'Write how much one color takes, and see which of your yarns are enough.'}</p>`;
+    const list = db.yarn.filter((y) => grams(y) && (!p.weight || !y.weight || y.weight === p.weight)).map((y) => ({ y, g: grams(y, spare(y, p)), need: p.need || (p.meters && y.meters ? Math.ceil((p.meters / y.meters) * y.grams) : 0) })).filter((q) => q.need && q.g > 0).sort((a, b) => (b.g >= b.need) - (a.g >= a.need) || a.g - b.g);
+    $('#need-l').innerHTML = list.length ? list.slice(0, 12).map(({ y, g, need }) => `<div class="item"><span class="dot" style="background:${esc(paint(y))}"></span><span class="txt"><b>${esc(hued(y))}</b><span>${g} g ${spare(y, p) < y.skeins - 0.004 ? 'free' : 'left'}</span></span><span class="pill ${g >= need ? '' : 'wip'}">${g >= need ? 'Enough' : `${need - g} g short`}</span></div>`).join('') : `<p class="muted">${p.need || p.meters ? `No ${esc(p.weight || '')} yarn in your stash.` : 'Write how much one color takes, and see which of your yarns are enough.'}</p>`;
   };
   if ($('#need')) { enough(); $('#need').oninput = (e) => { p.need = Number(e.target.value) || 0; save(); enough(); }; }
-  $('#back').onclick = () => go(tab); $('#edit').onclick = () => editPattern(p);
+  $('#back').onclick = () => go(tab); $('#edit').onclick = () => editPattern(p); if ($('#add-pdf')) $('#add-pdf').onclick = () => editPattern(p);
+  $('#keep').onclick = () => reserveFor(p); $$('.keep [data-free]').forEach((b) => (b.onclick = () => { release({ id: b.dataset.free }, { type: 'pattern', of: p }); save(); render(); toast('The yarn is free again'); }));
   $('#guide').onclick = () => openGuide(p); if ($('#pdf')) $('#pdf').onclick = () => openPdf(p);
   $('#chart').onclick = () => openChart(p, p);
   $('#queue').onclick = () => { p.queue = !p.queue; save(); render(); toast(p.queue ? 'Added to your queue' : 'Removed from your queue'); };
   $('#start').onclick = () => {
     const y = m?.best;
-    editProject(null, { name: p.name, craft: p.craft || 'Knitting', patternId: p.id, needles: p.tools || '', uses: y ? [{ t: 'yarn', id: y.id, name: y.name, n: Math.ceil(p.meters / y.meters) }] : [] });
+    editProject(null, { name: p.name, craft: p.craft || 'Knitting', patternId: p.id, needles: p.tools || '', uses: p.holds ? [] : y ? [{ t: 'yarn', id: y.id, name: y.name, n: Math.ceil(p.meters / y.meters) }] : [] });
   };
 }
 
@@ -1136,7 +1225,8 @@ const screens = {
 
   stash() {
     const scraps = ui.stash === 'scraps', k = scraps ? 'yarn' : ui.stash, M = META[k], mine = k === 'yarn' ? scraps ? db.yarn.filter((y) => y.rest || bit(y)).map((y) => ({ ...y, rest: y.rest || y.grams > 0, skeins: y.rest ? y.skeins : bit(y) })) : db.yarn.filter((y) => !isRest(y)).map((y) => ({ ...y, skeins: whole(y) })) : db[k], list = sorted(mine), by = db.stashBy === 'rest' ? '' : db.stashBy || '', add = () => editStash(k, null, scraps ? { rest: true } : undefined);
-    const row = (x) => `<button class="card item" data-id="${x.id}"><span class="dot" style="background:${esc(paint(x))}"></span><span class="txt"><b${x.colors ? ' class="whole"' : ''}>${esc(called(x))}</b><span>${esc((k === 'yarn' ? [!x.colors && x.hue, x.brand, x.weight, x.meters ? `${x.meters} m` : '', x.care?.wash === 'hand' ? 'hand wash' : ''] : [x.kind, x.size]).filter(Boolean).join(' · '))}</span></span>${M.amount ? `<span class="pill ${x[M.amount] > 0 ? 'idle' : 'wip'}">${x[M.amount] > 0 ? esc(amount(k, x)) : 'Used up'}</span>` : ''}</button>`, left = list.filter((x) => !M.amount || x[M.amount] > 0), gone = list.filter((x) => !left.includes(x));
+    const kept = (x) => { if (k !== 'yarn') return ''; const y = db.yarn.find((q) => q.id === x.id), held = heldBy(y).filter((h) => h.n > 0), sum = fine(held.reduce((s, h) => s + h.n, 0)); if (!held.length || (scraps && !y.rest && sum <= whole(y))) return ''; return `<span class="held">${sum < y.skeins - 0.004 ? `${esc(amountOf(y, sum))} reserved: ` : 'Reserved: '}${esc(held.map((h) => h.name).join(', '))}</span>`; };
+    const row = (x) => `<button class="card item" data-id="${x.id}"><span class="dot" style="background:${esc(paint(x))}"></span><span class="txt"><b${x.colors ? ' class="whole"' : ''}>${esc(called(x))}</b><span>${esc((k === 'yarn' ? [!x.colors && x.hue, x.brand, x.weight, x.meters ? `${x.meters} m` : '', x.care?.wash === 'hand' ? 'hand wash' : ''] : [x.kind, x.size]).filter(Boolean).join(' · '))}</span>${kept(x)}</span>${M.amount ? `<span class="pill ${x[M.amount] > 0 ? 'idle' : 'wip'}">${x[M.amount] > 0 ? esc(amount(k, x)) : 'Used up'}</span>` : ''}</button>`, left = list.filter((x) => !M.amount || x[M.amount] > 0), gone = list.filter((x) => !left.includes(x));
     const skeins = mine.reduce((s, y) => s + (Number(y.skeins) || 0), 0), weight = mine.reduce((s, y) => s + grams(y), 0), meters = mine.reduce((s, y) => s + (y.skeins * y.meters || 0), 0);
     view.innerHTML = `<div class="page">
       <div class="head"><h1>${scraps ? 'Scrap yarn' : M.title}</h1><button class="round" id="add" aria-label="Add">${I.plus}</button></div>
@@ -1194,19 +1284,19 @@ const screens = {
   },
 
   patterns() {
-    const cur = db.patterns.find((p) => p.id === ui.open); if (cur) { patternPage(cur); return; }
+    const cur = db.patterns.find((p) => p.id === ui.open); if (cur) { patternPage(cur); return; } if (ui.pat === 'find') { findPage(); return; }
     const f = ui.filter, list = sorted(db.patterns).filter((p) => f === 'all' || (f === 'can' ? match(p)?.ok : f === 'queue' ? p.queue : (p.craft || 'Knitting') === f));
     view.innerHTML = `<div class="page">
-      <div class="head"><h1>Patterns</h1><button class="round" id="add" aria-label="New pattern">${I.plus}</button></div>
+      <div class="head"><h1>Patterns</h1><button class="round" id="add" aria-label="New pattern">${I.plus}</button></div>${patternTabs('mine')}
       ${searchBar('Search patterns')}
       ${chips([['all', 'All'], ['can', 'From my stash'], ['queue', 'Want to make'], ...CRAFTS.slice(0, 4).map((c) => [c, c])], f, 'f')}
-      ${list.length ? shelves(list).map(([craft, own]) => `${craft ? `<div class="shelf"><h2>${esc(craft)}</h2><span>${own.length}</span></div>` : ''}<div class="list">${own.map((p) => `<button class="card item" data-id="${p.id}">${thumb(p, I.book)}<span class="txt"><b>${esc(p.name)}</b><span>${esc([p.designer, p.craft, p.kind].filter(Boolean).join(' · '))}</span></span>${match(p)?.ok ? '<span class="pill">In stash</span>' : ''}</button>`).join('')}</div>`).join('')
+      ${list.length ? shelves(list).map(([craft, own]) => `${craft ? `<div class="shelf"><h2>${esc(craft)}</h2><span>${own.length}</span></div>` : ''}<div class="list">${own.map((p) => `<button class="card item" data-id="${p.id}">${thumb(p, I.book)}<span class="txt"><b>${esc(p.name)}</b><span>${esc([p.designer, p.craft, p.kind].filter(Boolean).join(' · '))}</span></span>${p.holds ? '<span class="pill">Yarn reserved</span>' : match(p)?.ok ? '<span class="pill">In stash</span>' : ''}</button>`).join('')}</div>`).join('')
         : `<div class="card promo"><div class="grow"><h3>${db.patterns.length ? 'Nothing matches' : 'No patterns yet'}</h3><p>${f === 'can' ? 'Patterns show up here once you have entered meters of yarn or fabric and your stash covers them.' : 'Add a PDF and it becomes a step by step guide.'}</p><button class="btn sm" id="add2">New pattern</button></div></div>`}
       <div class="head"><h2>My designs</h2><button class="btn sm ghost" data-go="studio">Open studio</button></div>
       ${db.designs.length ? `<div class="grid2">${db.designs.slice().reverse().map((d) => `<button class="design" data-d="${d.id}"><img src="${d.thumb}" alt=""><b>${esc(d.name)}</b></button>`).join('')}</div>`
         : '<p class="muted">Designs you save in the studio show up here.</p>'}
     </div>`;
-    $('#add').onclick = () => editPattern(); if ($('#add2')) $('#add2').onclick = () => editPattern();
+    bindTabs(); $('#add').onclick = () => editPattern(); if ($('#add2')) $('#add2').onclick = () => editPattern();
     $$('[data-f]').forEach((b) => (b.onclick = () => { ui.filter = b.dataset.f; const x = $('.scroller').scrollLeft; render(); $('.scroller').scrollLeft = x; }));
     $$('[data-id]').forEach((b) => (b.onclick = () => go(tab, b.dataset.id)));
     $$('[data-d]').forEach((b) => (b.onclick = () => openDesign(db.designs.find((d) => d.id === b.dataset.d))));
