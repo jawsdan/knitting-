@@ -474,8 +474,8 @@ function editStash(kind, x, preset) {
 const recall = (y) => { const k = `${y.brand || ''}|${y.name}`; db.recent = [k, ...(db.recent || []).filter((q) => q !== k)].slice(0, 5); };
 // Choose the yarn by name and everything except the color is filled in.
 // With `fromStash` your own yarn comes first, also what is used up, and the yarn that was tapped is passed on (null when it is another one).
-function yarnPicker(form, { colors, shade, hue } = {}, fromStash) {
-  const low = (t) => String(t || '').toLowerCase(), mineOf = (test) => (fromStash ? db.yarn.filter(test).sort((a, b) => (b.skeins > 0) - (a.skeins > 0) || (b.at || 0) - (a.at || 0)) : []);
+function yarnPicker(form, { colors, shade, hue } = {}, fromStash, near = '') {
+  const low = (t) => String(t || '').toLowerCase(), mineOf = (test) => (fromStash ? db.yarn.filter(test).sort((a, b) => (low(b.name) === low(near)) - (low(a.name) === low(near)) || (b.skeins > 0) - (a.skeins > 0) || (b.at || 0) - (a.at || 0)) : []);
   const mineRows = (l) => l.map((y) => `<button type="button" class="own-y" data-mine="${y.id}"><span class="dot" style="background:${esc(paint(y))}"></span><span><b>${esc(hued(y))}</b><span>${esc([y.brand, y.skeins > 0 ? amount('yarn', y) : 'used up'].filter(Boolean).join(' · '))}</span></span></button>`).join('');
   const name = form.elements.name, box = document.createElement('div'), old = !!form.dataset.old; box.className = 'found'; box.hidden = true; name.closest('.field').after(box); name.setAttribute('aria-controls', 'found'); box.id = 'found';
   $('.pick', form).insertAdjacentHTML('afterend', '<span class="mix" hidden></span><input type="hidden" name="colors">' + (form.elements.shade ? '' : `<input type="hidden" name="shade" value="${esc(shade || '')}"><input type="hidden" name="hue" value="${esc(hue || '')}">`)); if (colors) setPrint(form, colors); form.elements.color.addEventListener('input', () => setPrint(form, ''));
@@ -692,24 +692,32 @@ function addFinished() {
   });
 }
 // Yarn that went into something you made before. It can be one from the stash, which only changes if you ask for it. It goes straight to the yarn shop.
+// Stripes take many colors, so the next one can be added right away. `added` are the ones from this round.
+const soFar = (added) => (added.length ? `<div class="sofar"><div class="list">${added.map((u) => `<div class="item"><span class="dot" style="background:${esc(paint(u.past ? u : stashItem(u)) || '#ccc')}"></span><span class="txt"><b>${esc(hued(u.past ? u : stashItem(u)))}</b><span>${esc(amount(u.t, u.past ? u : stashItem(u), u.n))}</span></span></div>`).join('')}</div><button type="button" class="btn sm" id="enough">That was all</button></div>` : '');
+// Puts "Save and add another color" under Save. → a function that tells if it was tapped
+function another(el, onDone) {
+  let more = false; const main = $('form [type=submit]', el); main.insertAdjacentHTML('afterend', '<button class="btn ghost block" type="submit" id="more">Save and add another color</button>');
+  main.addEventListener('click', () => { more = false; }); $('#more', el).addEventListener('click', () => { more = true; }); if ($('#enough', el)) $('#enough', el).onclick = onDone; return () => more;
+}
 const unlink = (u) => { const y = u?.off && db.yarn.find((q) => q.id === u.y); if (y) y.skeins = fine((Number(y.skeins) || 0) + u.off); }; // what it took from the stash goes back
-function pastYarn(p, u) {
+function pastYarn(p, u, added = []) {
+  let more = () => false;
   formSheet({
-    title: u ? u.name : 'Which yarn did you use?', value: u && { ...u, n: whole(u, u.n) || (u.grams > 0 ? '' : u.n), g: u.grams > 0 && Math.round(bit(u, u.n) * u.grams * 10) / 10 || '' }, intro: '<p class="muted">Choose from your stash, or search for any other yarn.</p>',
+    title: u ? u.name : added.length ? 'Next color' : 'Which yarn did you use?', top: soFar(added), value: u && { ...u, n: whole(u, u.n) || (u.grams > 0 ? '' : u.n), g: u.grams > 0 && Math.round(bit(u, u.n) * u.grams * 10) / 10 || '' }, intro: '<p class="muted">Choose from your stash, or search for any other yarn.</p>',
     fields: [
       { key: 'name', label: 'Name', ph: 'Search or type, for example Air', req: true },
       { key: 'n', label: 'Skeins used', type: 'number', half: true }, { key: 'g', label: '+ grams', type: 'number', ph: '0', half: true },
       { key: 'color', label: 'Color', type: 'color', def: '#68b9ad', half: true }, { key: 'grams', label: 'Grams per skein', type: 'number', half: true },
       { key: 'meters', label: 'Meters per skein', type: 'number', half: true }, { key: 'fiber', label: 'Fiber', ph: '100% wool', half: true },
     ],
-    mount: (el) => {
-      const form = $('form', el), f = form.elements; if (u) form.dataset.old = 1; form.addEventListener('input', (e) => { e.target.dataset.touched = 1; e.target.classList.remove('filled'); }); let own = u?.y && db.yarn.find((y) => y.id === u.y);
+    mount: (el, close) => {
+      const form = $('form', el), f = form.elements; if (u) form.dataset.old = 1; else more = another(el, () => { close(); openShop(added); }); form.addEventListener('input', (e) => { e.target.dataset.touched = 1; e.target.classList.remove('filled'); }); let own = u?.y && db.yarn.find((y) => y.id === u.y);
       f.n.closest('.two').insertAdjacentHTML('afterend', '<div class="stack tight" id="rem"><b>Or write what is left</b><div class="two"><label class="field">Full skeins<input name="ln" type="number" min="0" step="any" inputmode="decimal" placeholder="0"></label><label class="field">+ grams<input name="lg" type="number" min="0" step="any" inputmode="decimal" placeholder="0"></label></div><p class="muted" id="rem-s" role="status" hidden></p></div><label class="tick" id="off"><input type="checkbox" name="off" value="1"><span></span></label><input type="hidden" name="y">');
       let have = 0, wrong = ''; const say = (t) => { $('#rem-s', el).textContent = t; $('#rem-s', el).hidden = !t; };
       const link = (y) => { own = y; f.y.value = y ? y.id : ''; have = y ? fine((Number(y.skeins) || 0) + (u?.y === y.id ? u.off || 0 : 0)) : 0; f.ln.value = f.lg.value = ''; wrong = ''; say('');
         $('#rem', el).hidden = !(have > 0); f.ln.closest('label').hidden = !!y && y.grams > 0 && !whole(y, have); f.lg.closest('label').hidden = !(y?.grams > 0); f.lg.closest('label').firstChild.data = f.ln.closest('label').hidden ? 'Grams' : '+ grams';
         $('#off', el).hidden = !(have > 0); if (!(have > 0)) f.off.checked = false; else $('#off span', el).textContent = `Take it off my stash too (${amount('yarn', y, have)} there)`; };
-      link(own || null); f.off.checked = !!u?.off; yarnPicker(form, u, link);
+      link(own || null); f.off.checked = !!u?.off; yarnPicker(form, u, link, added.at(-1)?.name);
       // What is left tells what was used, and then the stash follows along.
       form.addEventListener('input', (e) => {
         const t = e.target; if (t === f.n || t === f.g || (t === f.off && !f.off.checked)) { f.ln.value = f.lg.value = ''; wrong = ''; say(''); return; }
@@ -726,7 +734,7 @@ function pastYarn(p, u) {
       o.n = fine(o.n + (o.g ? o.g / o.grams : 0)); delete o.g; delete o.ln; delete o.lg; if (u) delete u.unit; o.taken = o.n;
       unlink(u); const y = db.yarn.find((q) => q.id === o.y), off = y && o.off ? Math.min(o.n, Number(y.skeins) || 0) : 0; if (y) y.skeins = fine(y.skeins - off); o.off = off; o.care = y?.care || careForFiber(o.fiber || o.name) || undefined;
       if (u) { Object.assign(u, o); toast('Saved'); return; }
-      const x = { t: 'yarn', id: uid(), past: true, ...o }; p.uses.push(x); openShop([x]);
+      const x = { t: 'yarn', id: uid(), past: true, ...o }; p.uses.push(x); if (more()) pastYarn(p, undefined, [...added, x]); else openShop([...added, x]);
     },
     onDelete: u && (() => { unlink(u); p.uses = p.uses.filter((x) => x !== u); toast('Removed from the project and the yarn shop'); }),
   });
@@ -743,15 +751,17 @@ function editCounter(p, c) {
     onDelete: c && p.counters.length > 1 ? () => { p.counters = p.counters.filter((x) => x !== c); p.log = p.log.filter((l) => l.c !== c.id); } : null,
   });
 }
-function addUse(p) {
+function addUse(p, added = []) {
+  let more = () => false; const last = added.at(-1) && stashItem(added.at(-1));
   const free = ['yarn', 'mats'].flatMap((t) => db[t].filter((x) => !p.uses.some((u) => u.id === x.id)).map((x) => [`${t}:${x.id}`, `${hued(x)} (${amount(t, x)}${t === 'yarn' && spare(x) < x.skeins - 0.004 ? `, ${spare(x) > 0 ? `${amount(t, x, spare(x))} free` : 'all reserved'}` : ''})`]));
-  if (!free.length) { toast('Add yarn or fabric to your stash first'); return; }
+  if (!free.length) { toast(added.length ? 'That was everything in your stash' : 'Add yarn or fabric to your stash first'); return; }
+  if (last) free.sort(([a], [b]) => { const same = (k) => stashItem({ t: k.split(':')[0], id: k.split(':')[1] })?.name === last.name; return same(b) - same(a); }); // the next color is often the same yarn
   formSheet({
-    title: 'Add from stash', fields: [{ key: 'ref', label: 'Material', type: 'select', options: free }, { key: 'n', label: 'How much do you expect to use?', type: 'number', def: 1 }],
-    mount: (el) => { // leftovers are counted in grams here too
+    title: added.length ? 'Next color' : 'Add from stash', top: soFar(added), fields: [{ key: 'ref', label: 'Material', type: 'select', options: free }, { key: 'n', label: 'How much do you expect to use?', type: 'number', def: 1 }],
+    mount: (el, close) => { more = another(el, close); // leftovers are counted in grams here too
       const { ref, n } = $('form', el).elements, label = n.closest('label').firstChild, show = () => { const [t, id] = ref.value.split(':'), x = stashItem({ t, id }), r = t === 'yarn' && x.rest; label.data = r ? 'How many grams do you expect to use?' : 'How much do you expect to use?'; n.value = r ? grams(x) : 1; }; ref.onchange = show; show();
     },
-    onSave: (o) => { const [t, id] = o.ref.split(':'), x = stashItem({ t, id }); if (t === 'yarn' && x.rest) o.n = fine(o.n / x.grams); p.uses.push({ t, id, n: o.n, name: called(stashItem({ t, id })) }); },
+    onSave: (o) => { const [t, id] = o.ref.split(':'), x = stashItem({ t, id }); if (t === 'yarn' && x.rest) o.n = fine(o.n / x.grams); const use = { t, id, n: o.n, name: called(x) }; p.uses.push(use); if (more()) addUse(p, [...added, use]); },
   });
 }
 function finish(p) {
