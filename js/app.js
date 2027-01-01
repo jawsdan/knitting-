@@ -38,6 +38,7 @@ for (const p of db.projects) {
 }
 for (const m of db.mats) { m.kind = RENAMED[m.kind] || m.kind; m.unit = RENAMED[m.unit] || m.unit; }
 for (const y of [...db.yarn, ...Object.values(db.codes)]) if (y.colors && /^\d+$/.test(y.shade) && /^Snow ./.test(y.name)) { y.shade += y.name.slice(4); y.name = 'Snow'; } // prints were yarns of their own for a short while
+for (const y of [...db.yarn, ...Object.values(db.codes), ...db.projects.flatMap((p) => p.uses || [])]) { const m = y.colors && !y.hue && /^(\d+)\s+(.+)$/.exec(y.shade || ''); if (m) [, y.shade, y.hue] = m; } // the number and the name of a color have a field each
 if (!db.current.pattern && Object.values(db.current.zones).every((c) => c === '#7f9fe0')) db.current = DEFAULT_DESIGN();
 
 const view = $('#view');
@@ -146,15 +147,21 @@ const searchBar = (ph) => `<div class="search"><label>${I.search}<input id="q" t
   <button class="sq" id="sort" aria-label="Change sort order">${I.sort}</button></div>`;
 const sorted = (list, key = 'name') => {
   const q = ui.q.trim().toLowerCase();
-  const l = list.filter((x) => !q || ['name', 'designer', 'brand', 'yarn', 'notes', 'kind', 'craft', 'weight', 'size', 'fiber', 'shade', 'barcode'].some((k) => typeof x[k] === 'string' && x[k].toLowerCase().includes(q)));
+  const l = list.filter((x) => !q || ['name', 'designer', 'brand', 'yarn', 'notes', 'kind', 'craft', 'weight', 'size', 'fiber', 'shade', 'hue', 'barcode'].some((k) => typeof x[k] === 'string' && x[k].toLowerCase().includes(q)));
   return ui.sort === 'az' ? l.sort((a, b) => (a[key] || '').localeCompare(b[key] || '')) : l.sort((a, b) => (b.at || 0) - (a.at || 0));
 };
-// The yarn stash under headings: [heading, yarns]. Type and color are the same as in the yarn shop.
+// The yarn stash under headings: [heading, yarns]. Type is the yarn itself, like Daisy or Alpaca Bris. Quality (wool, cotton) and color are the same as in the yarn shop.
 const LOTS = [[10, '10 skeins or more'], [5, '5 to 9 skeins'], [2, '2 to 4 skeins'], [1, '1 skein']];
 const PARTS = [[50, '50 g or more'], [20, '20 to 49 g'], [0, 'Less than 20 g']];
 function stashGroups(list, by, scraps) {
   const n = (x) => (scraps ? grams(x) : Number(x.skeins) || 0), lots = scraps ? PARTS : LOTS, put = (names, of) => names.map((g) => [g, list.filter((x) => of(x) === g)]).filter(([, l]) => l.length);
-  if (by === 'type') return put(ORDER, kindOf).map(([g, l]) => [g, l.sort((a, b) => COLORS.indexOf(shelfOf(a)) - COLORS.indexOf(shelfOf(b)))]);
+  const inColor = ([g, l]) => [g, l.sort((a, b) => COLORS.indexOf(shelfOf(a)) - COLORS.indexOf(shelfOf(b)))], low = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  if (by === 'quality') return put(ORDER, kindOf).map(inColor);
+  if (by === 'type') {
+    const types = new Map(); for (const x of list) { const k = `${low(x.name)}|${low(x.brand)}`; types.set(k, [...(types.get(k) || []), x]); }
+    const all = [...types.values()], twin = (x) => all.filter(([y]) => low(y.name) === low(x.name)).length > 1; // two makers can have a Baby Merino
+    return all.map((l) => inColor([twin(l[0]) && l[0].brand ? `${l[0].name.trim()}, ${l[0].brand.trim()}` : l[0].name.trim(), l])).sort((a, b) => a[0].localeCompare(b[0]));
+  }
   if (by === 'color') return put(COLORS, shelfOf);
   if (by !== 'amount') return [['', list]];
   list.sort((a, b) => (ui.few ? n(a) - n(b) : n(b) - n(a)));
@@ -222,10 +229,11 @@ const STASH_FIELDS = {
   yarn: [
     { key: 'name', label: 'Name', ph: 'Search or type, for example Air', req: true }, { key: 'brand', label: 'Brand', ph: 'Who makes it?' },
     { key: 'color', label: 'Color', type: 'color', def: '#68b9ad', half: true }, { key: 'skeins', label: 'Full skeins', type: 'number', def: 1, half: true },
+    { key: 'shade', label: 'Color number', ph: '136', half: true }, { key: 'hue', label: 'Color name', ph: 'Dusty rose', half: true },
     { key: 'weight', label: 'Weight', type: 'select', options: WEIGHTS, def: 'DK', half: true }, { key: 'meters', label: 'Meters per skein', type: 'number', half: true },
     { key: 'grams', label: 'Grams per skein', type: 'number', half: true }, { key: 'needles', label: 'Needles', ph: '4 mm', half: true },
     { key: 'fiber', label: 'Fiber', ph: '100% wool' }, { key: 'gauge', label: 'Gauge', type: 'gauge' },
-    { key: 'shade', label: 'Color number', half: true }, { key: 'lot', label: 'Dye lot', half: true },
+    { key: 'lot', label: 'Dye lot' },
     { key: 'care', type: 'care' }, { key: 'barcode', label: 'Barcode', ph: 'Scan it, or type the number' },
   ],
   mats: [
@@ -235,12 +243,12 @@ const STASH_FIELDS = {
     { key: 'fiber', label: 'Fiber', ph: '100% cotton' }, { key: 'care', type: 'care' },
   ],
 };
-const CODE_KEYS = ['name', 'brand', 'weight', 'meters', 'grams', 'needles', 'fiber', 'gauge', 'shade', 'colors', 'care']; // what a barcode remembers (not dye lot)
+const CODE_KEYS = ['name', 'brand', 'weight', 'meters', 'grams', 'needles', 'fiber', 'gauge', 'shade', 'hue', 'colors', 'care']; // what a barcode remembers (not dye lot)
 const pickKeys = (o) => Object.fromEntries(CODE_KEYS.filter((k) => o[k] && (k !== 'care' || hasCare(o.care)) && !(k === 'grams' && o.loose)).map((k) => [k, structuredClone(o[k])]));
 // Printed yarn keeps all its colors. A color you pick yourself afterwards replaces them.
 function setPrint(form, colors) {
   const c = form.elements.color, was = form.elements.colors.value, strip = $('.mix', form); form.elements.colors.value = colors || ''; strip.hidden = !colors; strip.style.background = colors ? paint({ colors }) : '';
-  if (colors) { c.value = colors.split(',')[0]; strip.textContent = 'Print'; } else if (was && form.elements.shade) form.elements.shade.value = '';
+  if (colors) { c.value = colors.split(',')[0]; strip.textContent = 'Print'; } else if (was) for (const k of ['shade', 'hue']) if (form.elements[k]) form.elements[k].value = '';
 }
 // Our own color chooser: a grid, and under it the printed colors of the yarn, if it has any.
 const HUES = (() => {
@@ -265,7 +273,7 @@ function colorPanel(form, printsOf, done) {
   box.onclick = (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.hue) { input.value = b.dataset.hue; input.dispatchEvent(new Event('input', { bubbles: true })); return; }
-    if (b.dataset.print) { const p = prints[b.dataset.print]; setPrint(form, p.colors); form.elements.shade.value = p.shade; shut(); return; }
+    if (b.dataset.print) { const p = prints[b.dataset.print]; setPrint(form, p.colors); [, form.elements.shade.value, form.elements.hue.value] = /^(\d+)\s+(.+)$/.exec(p.shade); shut(); return; }
     if ('scan' in b.dataset) $('[data-aim=color]', form).click(); else { native = true; input.click(); }
   };
   return open;
@@ -340,7 +348,9 @@ const fine = (n) => Math.round(n * 10000) / 10000;
 const grams = (x, n = x.skeins) => (Number(x.grams) > 0 ? Math.round((Number(n) || 0) * x.grams) : 0);
 // Leftovers are kept in grams. Without the weight of a full skein, 50 g is used for counting skeins (`loose`).
 // A print is shown with its name: Snow Hagefest
-const called = (x) => [x.name, x.colors && String(x.shade || '').replace(/^\d+\s*/, '')].filter(Boolean).join(' ');
+const called = (x) => [x.name, x.colors && x.hue].filter(Boolean).join(' ');
+// With the name of the color too, where many of the same yarn can stand together: Daisy, Dusty rose
+const hued = (x) => called(x) + (x.hue && !x.colors ? `, ${x.hue}` : '');
 const isRest = (x) => !!x.rest || (x.skeins > 0 && x.skeins < 0.996);
 // A yarn can be both: 2.4 skeins of 50 g are 2 full skeins, shown under Yarn, and 20 g, shown under Scraps. It stays one yarn in the stash.
 const whole = (x, n = x.skeins) => (x.rest ? 0 : Number(x.grams) > 0 ? Math.floor((Number(n) || 0) + 0.004) : n > 0 && n < 0.996 ? 0 : Number(n) || 0);
@@ -453,9 +463,9 @@ function editStash(kind, x, preset) {
 // The yarn chosen last is first in the list next time, so more colors of it are quick to add.
 const recall = (y) => { const k = `${y.brand || ''}|${y.name}`; db.recent = [k, ...(db.recent || []).filter((q) => q !== k)].slice(0, 5); };
 // Choose the yarn by name and everything except the color is filled in.
-function yarnPicker(form, { colors, shade } = {}) {
+function yarnPicker(form, { colors, shade, hue } = {}) {
   const name = form.elements.name, box = document.createElement('div'), old = !!form.dataset.old; box.className = 'found'; box.hidden = true; name.closest('.field').after(box); name.setAttribute('aria-controls', 'found'); box.id = 'found';
-  $('.pick', form).insertAdjacentHTML('afterend', '<span class="mix" hidden></span><input type="hidden" name="colors">' + (form.elements.shade ? '' : `<input type="hidden" name="shade" value="${esc(shade || '')}">`)); if (colors) setPrint(form, colors); form.elements.color.addEventListener('input', () => setPrint(form, ''));
+  $('.pick', form).insertAdjacentHTML('afterend', '<span class="mix" hidden></span><input type="hidden" name="colors">' + (form.elements.shade ? '' : `<input type="hidden" name="shade" value="${esc(shade || '')}"><input type="hidden" name="hue" value="${esc(hue || '')}">`)); if (colors) setPrint(form, colors); form.elements.color.addEventListener('input', () => setPrint(form, ''));
   import('./yarns.js').then(({ findYarn, BRANDS, printsOf }) => {
     const pickColor = colorPanel(form, printsOf, () => { if (box.className !== 'found') box.hidden = true; });
     let list = [], done = '', brand = '';
@@ -474,7 +484,7 @@ function yarnPicker(form, { colors, shade } = {}) {
     box.onclick = (e) => {
       const m = e.target.closest('[data-maker]'); if (m) { brand = m.dataset.maker; show(); $('.chip.on', box).focus({ preventScroll: true }); return; }
       const y = list[e.target.closest('[data-y]')?.dataset.y]; if (!y) return; recall(y); save();
-      for (const k of CODE_KEYS) { const i = form.elements[k]; if (k === 'care' || k === 'shade' || k === 'colors' || !i) continue; i.value = k === 'gauge' ? stitches(y[k]) : y[k] || (k === 'weight' ? i.value : ''); i.classList.toggle('filled', !!y[k]); i.dataset.filled = 1; delete i.dataset.touched; }
+      for (const k of CODE_KEYS) { const i = form.elements[k]; if (k === 'care' || k === 'shade' || k === 'hue' || k === 'colors' || !i) continue; i.value = k === 'gauge' ? stitches(y[k]) : y[k] || (k === 'weight' ? i.value : ''); i.classList.toggle('filled', !!y[k]); i.dataset.filled = 1; delete i.dataset.touched; }
       setPrint(form, '');
       const cares = !!form.elements.care_wash, c = cares && (y.care || careForFiber(y.fiber)); if (cares) for (const k in CARE) form.elements['care_' + k].value = ''; if (c) { putCare(form, c); if (!c.guess) $('[data-care-note]', form).textContent = 'From the maker. Check your label.'; }
       done = name.value; name.blur(); box.className = 'found picked'; box.innerHTML = `<p role="status">${esc([y.brand, y.name].filter(Boolean).join(' '))} is filled in. ${!form.elements.gauge ? 'Now add how much you used, and choose the color.' : y.gauge && y.needles || y.own ? 'Now choose the color.' : `Look at your label for the ${y.needles ? 'gauge' : 'needles and gauge'}, and choose the color.`}</p>`; pickColor();
@@ -646,7 +656,7 @@ function editCounter(p, c) {
   });
 }
 function addUse(p) {
-  const free = ['yarn', 'mats'].flatMap((t) => db[t].filter((x) => !p.uses.some((u) => u.id === x.id)).map((x) => [`${t}:${x.id}`, `${called(x)} (${amount(t, x)})`]));
+  const free = ['yarn', 'mats'].flatMap((t) => db[t].filter((x) => !p.uses.some((u) => u.id === x.id)).map((x) => [`${t}:${x.id}`, `${hued(x)} (${amount(t, x)})`]));
   if (!free.length) { toast('Add yarn or fabric to your stash first'); return; }
   formSheet({
     title: 'Add from stash', fields: [{ key: 'ref', label: 'Material', type: 'select', options: free }, { key: 'n', label: 'How much do you expect to use?', type: 'number', def: 1 }],
@@ -676,7 +686,7 @@ function finished(p, used = []) {
 // What is left is easy to weigh, what was used is not. So ask for that, in grams.
 function whatIsLeft(p) {
   const list = p.uses.map((u, i) => ({ u, i, x: stashItem(u) })).filter(({ u, x }) => x && x[META[u.t].amount] > 0), yarn = list.some(({ u }) => u.t === 'yarn'); if (!list.length) { finished(p); return; }
-  sheet(`<h2>How much do you have left?</h2><p class="sub">${yarn ? 'Count the full skeins and weigh the started one on a kitchen scale. It goes to Scraps, so you can see if there is enough of the color for a scrap yarn project.' : 'Then your stash stays right.'}</p><form class="stack" novalidate>${list.map(({ u, i, x }) => `<div class="left-r"><div class="item"><span class="dot" style="background:${esc(paint(x))}"></span><span class="txt"><b>${esc(called(x))}</b><span>You had ${esc(u.t === 'yarn' ? inFull(x) : amount(u.t, x))}</span></span></div>
+  sheet(`<h2>How much do you have left?</h2><p class="sub">${yarn ? 'Count the full skeins and weigh the started one on a kitchen scale. It goes to Scraps, so you can see if there is enough of the color for a scrap yarn project.' : 'Then your stash stays right.'}</p><form class="stack" novalidate>${list.map(({ u, i, x }) => `<div class="left-r"><div class="item"><span class="dot" style="background:${esc(paint(x))}"></span><span class="txt"><b>${esc(hued(x))}</b><span>You had ${esc(u.t === 'yarn' ? inFull(x) : amount(u.t, x))}</span></span></div>
       ${u.t === 'yarn' && !grams(x) ? `<label class="unit"><span>One full skein weighs</span><input name="g${i}" type="number" min="1" step="any" inputmode="decimal" placeholder="50"><span>g</span></label>` : ''}
       <div class="unit">${u.t === 'yarn' && whole(x) ? `<input name="s${i}" type="number" min="0" step="any" inputmode="decimal" placeholder="0" aria-label="${esc(x.name)}: full skeins left"><span>full skeins</span><i></i>` : ''}<input name="u${i}" type="number" min="0" step="any" inputmode="decimal" placeholder="0" aria-label="${esc(x.name)}: left"><span>${u.t === 'yarn' ? 'grams' : esc(META[u.t].unit(x))} left</span><button type="button" class="chip" data-none="${i}">Nothing left</button></div><small data-sum="${i}" role="status"></small></div>`).join('')}
     <button class="btn block" type="submit">Save</button><button class="btn sm ghost block" type="button" id="later">I don't know, use my estimate</button></form>`, (el, close) => {
@@ -752,7 +762,7 @@ function projectPage(p) {
       <div class="counter"><button class="minus" data-c="${c.id}" data-d="-1" aria-label="${esc(c.name)} minus 1" ${done ? 'disabled' : ''}>−</button><b>${c.n}</b><button data-c="${c.id}" data-d="1" aria-label="${esc(c.name)} plus 1" ${done ? 'disabled' : ''}>+</button></div>
       ${c.goal ? `<div class="bar"><i style="width:${Math.min(100, (c.n / c.goal) * 100)}%"></i></div>` : ''}</div>`).join('')}`}
     <div class="head"><h2>Materials</h2>${done ? '<button class="btn sm" id="past">Add yarn</button>' : '<button class="btn sm" id="use">From stash</button>'}</div>
-    ${p.uses.length ? `<div class="list">${p.uses.map((u, i) => { const x = stashItem(u); if (u.past) return `<div class="card item"><button class="item grow" data-past="${i}"><span class="dot" style="background:${esc(paint(u))}"></span><span class="txt"><b>${esc(called(u))}</b><span>used ${esc(amount('yarn', u, u.taken))}</span></span><i class="pen">${I.pen}</i></button></div>`; return `<div class="card item"><span class="dot" style="background:${esc(paint(x) || paint(u) || '#ccc')}"></span><span class="txt"><b>${esc(x ? called(x) : u.name)}</b><span>${done ? 'used' : 'using'} ${x ? esc(amount(u.t, x, done ? u.taken ?? u.n : u.n)) : fmt(done ? u.taken ?? u.n : u.n)}${x ? ` · ${esc(amount(u.t, x))} in stash` : ' · removed from stash'}</span></span>${done ? '' : `<button class="x" data-ru="${i}" aria-label="Remove">${I.close}</button>`}</div>`; }).join('')}</div>` : `<p class="muted">${esc(p.yarn || (done ? 'Add the yarn you used, and it gets its own place in your yarn shop.' : 'Link yarn or fabric and it comes off your stash when you finish.'))}</p>`}
+    ${p.uses.length ? `<div class="list">${p.uses.map((u, i) => { const x = stashItem(u); if (u.past) return `<div class="card item"><button class="item grow" data-past="${i}"><span class="dot" style="background:${esc(paint(u))}"></span><span class="txt"><b>${esc(hued(u))}</b><span>used ${esc(amount('yarn', u, u.taken))}</span></span><i class="pen">${I.pen}</i></button></div>`; return `<div class="card item"><span class="dot" style="background:${esc(paint(x) || paint(u) || '#ccc')}"></span><span class="txt"><b>${esc(x ? hued(x) : u.name)}</b><span>${done ? 'used' : 'using'} ${x ? esc(amount(u.t, x, done ? u.taken ?? u.n : u.n)) : fmt(done ? u.taken ?? u.n : u.n)}${x ? ` · ${esc(amount(u.t, x))} in stash` : ' · removed from stash'}</span></span>${done ? '' : `<button class="x" data-ru="${i}" aria-label="Remove">${I.close}</button>`}</div>`; }).join('')}</div>` : `<p class="muted">${esc(p.yarn || (done ? 'Add the yarn you used, and it gets its own place in your yarn shop.' : 'Link yarn or fabric and it comes off your stash when you finish.'))}</p>`}
     <div class="head"><h2>How to wash it</h2><button class="btn sm ghost" id="care">Edit</button></div>${careCard(p)}
     ${done ? '' : `<div class="head"><h2>Photos</h2><label class="btn sm" for="ph">Add photo</label><input type="file" id="ph" accept="image/*" multiple hidden></div>
     <div class="grid3">${p.photos.map((id) => `<button data-ph="${id}" aria-label="View photo"></button>`).join('')}</div>`}
@@ -1030,7 +1040,7 @@ function patternPage(p) {
     ${link ? `<a class="btn sm ghost" href="${esc(link)}" target="_blank" rel="noopener">Open link</a>` : ''}</div>`;
   const enough = () => { // without a number the meters of the pattern decide
     const list = db.yarn.filter((y) => grams(y) && (!p.weight || !y.weight || y.weight === p.weight)).map((y) => ({ y, g: grams(y), need: p.need || (p.meters && y.meters ? Math.ceil((p.meters / y.meters) * y.grams) : 0) })).filter((q) => q.need).sort((a, b) => (b.g >= b.need) - (a.g >= a.need) || a.g - b.g);
-    $('#need-l').innerHTML = list.length ? list.slice(0, 12).map(({ y, g, need }) => `<div class="item"><span class="dot" style="background:${esc(paint(y))}"></span><span class="txt"><b>${esc(called(y))}</b><span>${g} g left</span></span><span class="pill ${g >= need ? '' : 'wip'}">${g >= need ? 'Enough' : `${need - g} g short`}</span></div>`).join('') : `<p class="muted">${p.need || p.meters ? `No ${esc(p.weight || '')} yarn in your stash.` : 'Write how much one color takes, and see which of your yarns are enough.'}</p>`;
+    $('#need-l').innerHTML = list.length ? list.slice(0, 12).map(({ y, g, need }) => `<div class="item"><span class="dot" style="background:${esc(paint(y))}"></span><span class="txt"><b>${esc(hued(y))}</b><span>${g} g left</span></span><span class="pill ${g >= need ? '' : 'wip'}">${g >= need ? 'Enough' : `${need - g} g short`}</span></div>`).join('') : `<p class="muted">${p.need || p.meters ? `No ${esc(p.weight || '')} yarn in your stash.` : 'Write how much one color takes, and see which of your yarns are enough.'}</p>`;
   };
   if ($('#need')) { enough(); $('#need').oninput = (e) => { p.need = Number(e.target.value) || 0; save(); enough(); }; }
   $('#back').onclick = () => go(tab); $('#edit').onclick = () => editPattern(p);
@@ -1116,14 +1126,14 @@ const screens = {
 
   stash() {
     const scraps = ui.stash === 'scraps', k = scraps ? 'yarn' : ui.stash, M = META[k], mine = k === 'yarn' ? scraps ? db.yarn.filter((y) => y.rest || bit(y)).map((y) => ({ ...y, rest: y.rest || y.grams > 0, skeins: y.rest ? y.skeins : bit(y) })) : db.yarn.filter((y) => !isRest(y)).map((y) => ({ ...y, skeins: whole(y) })) : db[k], list = sorted(mine), by = db.stashBy === 'rest' ? '' : db.stashBy || '', add = () => editStash(k, null, scraps ? { rest: true } : undefined);
-    const row = (x) => `<button class="card item" data-id="${x.id}"><span class="dot" style="background:${esc(paint(x))}"></span><span class="txt"><b${x.colors ? ' class="whole"' : ''}>${esc(called(x))}</b><span>${esc((k === 'yarn' ? [x.brand, x.weight, x.meters ? `${x.meters} m` : '', x.care?.wash === 'hand' ? 'hand wash' : ''] : [x.kind, x.size]).filter(Boolean).join(' · '))}</span></span>${M.amount ? `<span class="pill ${x[M.amount] > 0 ? 'idle' : 'wip'}">${x[M.amount] > 0 ? esc(amount(k, x)) : 'Used up'}</span>` : ''}</button>`, left = list.filter((x) => !M.amount || x[M.amount] > 0), gone = list.filter((x) => !left.includes(x));
+    const row = (x) => `<button class="card item" data-id="${x.id}"><span class="dot" style="background:${esc(paint(x))}"></span><span class="txt"><b${x.colors ? ' class="whole"' : ''}>${esc(called(x))}</b><span>${esc((k === 'yarn' ? [!x.colors && x.hue, x.brand, x.weight, x.meters ? `${x.meters} m` : '', x.care?.wash === 'hand' ? 'hand wash' : ''] : [x.kind, x.size]).filter(Boolean).join(' · '))}</span></span>${M.amount ? `<span class="pill ${x[M.amount] > 0 ? 'idle' : 'wip'}">${x[M.amount] > 0 ? esc(amount(k, x)) : 'Used up'}</span>` : ''}</button>`, left = list.filter((x) => !M.amount || x[M.amount] > 0), gone = list.filter((x) => !left.includes(x));
     const skeins = mine.reduce((s, y) => s + (Number(y.skeins) || 0), 0), weight = mine.reduce((s, y) => s + grams(y), 0), meters = mine.reduce((s, y) => s + (y.skeins * y.meters || 0), 0);
     view.innerHTML = `<div class="page">
       <div class="head"><h1>${scraps ? 'Scrap yarn' : M.title}</h1><button class="round" id="add" aria-label="Add">${I.plus}</button></div>
       <div class="seg wide">${[['yarn', 'Yarn'], ['scraps', 'Scraps'], ['mats', 'Fabric'], ['tools', 'Tools']].map(([s, l]) => `<button data-s="${s}" class="${s === ui.stash ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${k === 'yarn' ? `<div class="stats">${scraps ? `<div><b>${weight}</b><span>grams</span></div>` : `<div><b>${fmt(skeins)}</b><span>skeins</span></div>`}<div><b>${fmt(Math.round(meters))}</b><span>meters</span></div><button id="pile"><b>${fmt(usedSum(usedYarn()))}</b><span>used ›</span></button></div>` : ''}
       ${searchBar(scraps ? 'Search your scraps' : 'Search your stash')}
-      ${k === 'yarn' && mine.length > 1 ? chips([['', ui.sort === 'az' ? 'A to Z' : 'Newest'], ['type', 'Type'], ['color', 'Color'], ['amount', 'Amount']], by, 'by').replace('scroller flush', 'by-row') : ''}
+      ${k === 'yarn' && mine.length > 1 ? chips([['', ui.sort === 'az' ? 'A to Z' : 'Newest'], ['type', 'Type'], ['quality', 'Quality'], ['color', 'Color'], ['amount', 'Amount']], by, 'by').replace('scroller flush', 'by-row') : ''}
       ${list.length ? (k === 'tools' ? toolCase(list) : `${(k === 'yarn' ? stashGroups(left, mine.length > 1 ? by : '', scraps) : [['', left]]).filter(([, l]) => l.length).map(([g, l]) => `${g ? `<div class="shelf"><h2>${esc(g)}</h2><span>${by === 'amount' ? l.length : scraps ? `${l.reduce((s, x) => s + grams(x), 0)} g` : skeinSum(l)}</span></div>` : ''}<div class="list">${l.map(row).join('')}</div>`).join('')}${gone.length ? `<div class="shelf"><h2>Used up</h2><span>${gone.length}</span></div><div class="list gone">${gone.map(row).join('')}</div>` : ''}`)
         : `<div class="dashed"><h2>${ui.q ? 'Nothing matches' : scraps ? 'No scraps yet' : 'Nothing here yet'}</h2>${scraps && !ui.q ? '<p class="muted">Put a leftover ball on the kitchen scale and write the grams. What is less than a full skein comes here by itself.</p>' : ''}<button class="btn" id="add2">Add ${scraps ? 'scrap yarn' : M.one}</button></div>`}
     </div>`;
