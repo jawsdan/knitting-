@@ -361,16 +361,26 @@ const amount = (t, x, n = x[META[t].amount]) => {
 };
 const inFull = (x) => amount('yarn', x) + (grams(x) && whole(x) ? ` (${grams(x)} g)` : '');
 function takeOut(kind, x) { // yarn or fabric that was used without a project
-  const k = META[kind].amount, have = Number(x[k]) || 0, yarn = kind === 'yarn', scale = yarn && grams(x) > 0, part = scale && whole(x) ? bit(x) : 0;
-  sheet(`<h2>How much did you use?</h2><p class="sub">${esc(x.name)}: you have ${esc(yarn ? inFull(x) : amount(kind, x))}</p><button class="btn block" id="t-all">All of it</button>${part ? `<button class="btn ghost block" id="t-bit">Only the scraps (${grams(x, part)} g)</button>` : ''}
-    ${scale ? `<form class="stack"><b>Or write what is left</b><div class="two">${whole(x) ? `<label class="field">Full skeins<input name="full" type="number" min="0" step="any" inputmode="decimal" placeholder="0"></label>` : ''}<label class="field">${whole(x) ? '+ grams' : 'Grams'}<input name="left" type="number" min="0" step="any" inputmode="decimal" placeholder="${whole(x) ? 0 : Math.round(grams(x) / 2)}"></label></div><button class="btn ghost block">Save what is left</button></form>` : `<form class="stack"><label class="field">Or only some (${esc(yarn ? 'skeins' : META[kind].unit(x))})<input name="n" type="number" min="0" step="any" inputmode="decimal" placeholder="${have > 1 ? 1 : 0.5}"></label><button class="btn ghost block">Take this much</button></form>`}
+  const k = META[kind].amount, have = Number(x[k]) || 0, yarn = kind === 'yarn', scale = yarn && grams(x) > 0, part = scale && whole(x) ? bit(x) : 0, inG = scale && !whole(x);
+  sheet(`<h2>How much did you use?</h2><p class="sub">${esc(x.name)}: you have ${esc(yarn ? inFull(x) : amount(kind, x))}</p><form class="stack" novalidate><div class="two used"><button class="btn" type="button" id="t-all">All of it</button><label class="unit"><input name="n" type="number" min="0" step="any" inputmode="decimal" placeholder="0" aria-label="How much you used"><span>${esc(inG ? 'g' : yarn ? 'skeins' : META[kind].unit(x))} used</span></label></div>${part ? `<button class="btn ghost block" type="button" id="t-bit">Only the scraps (${grams(x, part)} g)</button>` : ''}
+    ${scale ? `<b>Or write what is left</b><div class="two">${whole(x) ? `<label class="field">Full skeins<input name="full" type="number" min="0" step="any" inputmode="decimal" placeholder="0"></label>` : ''}<label class="field">${whole(x) ? '+ grams' : 'Grams'}<input name="left" type="number" min="0" step="any" inputmode="decimal" placeholder="0"></label></div>` : ''}
+    <p class="muted" id="t-sum" role="status" hidden></p><button class="btn block" type="submit">Save</button></form>
     <p class="muted">${yarn ? 'Yarn you use for a project comes off by itself when you finish the project. Use this for the rest.' : 'What you link to a project comes off when you finish it.'}</p>`, (el, close) => {
     const take = (n) => {
       n = Math.min(fine(n), have); if (!(n > 0)) { toast('Write how much you used'); return; }
       x[k] = fine(have - n); if (yarn) db.used.push({ id: uid(), y: x.id, name: called(x), color: x.color, colors: x.colors, meters: x.meters, fiber: x.fiber, n, at: Date.now() });
       save(); close(); render(); if (yarn) openShop(1); toast(`${x.name}: ${x[k] ? `${amount(kind, x)} left` : 'used up'}`);
     };
-    $('#t-all', el).onclick = () => take(have); if (part) $('#t-bit', el).onclick = () => take(part); $('form', el).onsubmit = (e) => { e.preventDefault(); const f = e.target.elements; if (!f.left) { take(Number(f.n.value) || 0); return; } if (f.left.value === '' && !f.full?.value) { toast('Write what you have left'); return; } const rest = (Number(f.full?.value) || 0) + f.left.value / x.grams; if (rest > have - 0.004) { toast(`You had ${amount(kind, x)}. What is left must be less`); return; } take(have - rest); };
+    $('#t-all', el).onclick = () => take(have); if (part) $('#t-bit', el).onclick = () => take(part); 
+    const form = $('form', el), f = form.elements, sum = $('#t-sum', el);
+    // → the amount used, or a text that says what is wrong
+    const used = () => {
+      if (f.n.value !== '') { const n = f.n.value / (inG ? x.grams : 1); return !(n > 0) ? 'Write how much you used' : n > have + 0.004 ? `You only have ${amount(kind, x)}` : n; }
+      if (!f.left?.value && !f.full?.value) return scale ? 'Write how much you used, or what is left' : 'Write how much you used';
+      const left = (Number(f.full?.value) || 0) + f.left.value / x.grams; return left > have - 0.004 ? `You had ${amount(kind, x)}. What is left must be less` : left < 0 ? 'Write a number above 0' : have - left;
+    };
+    form.oninput = (e) => { for (const i of [f.n, f.full, f.left]) if (i && (i === f.n) !== (e.target === f.n)) i.value = ''; const n = used(), rest = fine(have - n); sum.hidden = typeof n === 'string'; sum.textContent = sum.hidden ? '' : rest > 0 ? `Then you have ${amount(kind, x, rest)} left` : 'Then it is used up'; };
+    form.onsubmit = (e) => { e.preventDefault(); const n = used(); if (typeof n === 'string') { toast(n); f.n.focus(); } else take(n); };
   });
 }
 // Your own yarn shop. The last `fresh` entries were just used, so they fall into their shelves. `then` is what comes after.
