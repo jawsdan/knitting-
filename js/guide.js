@@ -110,7 +110,7 @@ export function details(text) {
   const mm = [...new Set([...flat.matchAll(/(?<!(?:øyne|eyes?|buttons?|knapper?)[^.\d]{0,12})\b(\d{1,2}(?:[.,]\d+)?)\s*mm\b/gi)].map((m) => m[1].replace(',', '.')))].filter((x) => +x >= 1.5 && +x <= 20).slice(0, 4);
   const low = flat.toLowerCase();
   const weight = [['Lace', /\blace[- ]?weight\b/], ['Fingering', /\bfingering\b|\bsock weight\b/], ['Sport', /\bsport[- ]?weight\b/], ['DK', /(?<![.\w])dk\b|double knitting (?:weight|yarn)/], ['Worsted', /\bworsted\b/], ['Aran', /\baran\b/], ['Bulky', /\bbulky\b|\bchunky\b/]].find(([, re]) => re.test(low));
-  const n = (re) => (low.match(re) || []).length, crafts = [['Crochet', n(/\b(?:crochet\w*|hekle\w*|fm|hst|kjm|fastmasker?|luftmasker?|sc|hdc|sl st|magic ring|hook)\b/g)], ['Knitting', n(/\b(?:knit\w*|purl|strikk\w*|rundpinne|pinner?|vrang\w*|vr|needles?|k\d+(?:tog)?|stockinette)\b/g)], ['Sewing', n(/\b(?:seam|sew|fabric|sømmonn|stoffet?|symaskin\w*)\b/g)], ['Felting', n(/\b(?:felting|felt|filting|nålefilt\w*|roving)\b/g)]].sort((a, b) => b[1] - a[1]);
+  const n = (re) => (low.match(re) || []).length, crafts = [['Crochet', n(/\b(?:crochet\w*|hekle\w*|fm|hst|kjm|fastmasker?|luftmasker?|ch|sc|dc|hdc|sl st|magic ring|hook)\b/g)], ['Knitting', n(/\b(?:knit\w*|purl|strikk\w*|rundpinne|pinner?|vrang\w*|vr|needles?|k\d+(?:tog)?|stockinette)\b/g)], ['Sewing', n(/\b(?:seam|sew|fabric|sømmonn|stoffet?|symaskin\w*)\b/g)], ['Felting', n(/\b(?:felting|felt|filting|nålefilt\w*|roving)\b/g)]].sort((a, b) => b[1] - a[1]);
   return { craft: crafts[0][1] > 4 && crafts[0][1] > crafts[1][1] * 1.5 ? crafts[0][0] : '', sizes: findSizes(text), gauge: gauge ? gauge[0].trim() : '', tools: mm.map((x) => x + ' mm').join(', '), weight: weight ? weight[0] : '' };
 }
 

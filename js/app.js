@@ -416,18 +416,19 @@ function openShelf([kind, color]) {
     }));
   });
 }
-function editStash(kind, x, preset) {
+function editStash(kind, x, preset, added = []) {
+  let more = () => false;
   if (kind === 'tools') { editTool(x); return; }
   const status = (el, t) => { $('#scan-s', el).textContent = t; };
   formSheet({
-    title: x ? x.name : `Add ${META[kind].one}`, value: x || preset, fields: STASH_FIELDS[kind],
+    title: x ? x.name : added.length ? `Next color of ${preset.name}` : `Add ${META[kind].one}`, value: x || preset, fields: STASH_FIELDS[kind],
     intro: kind === 'yarn' ? `<div class="seg wide" role="group" aria-label="How do you count it?"><button type="button" data-rest="">Full skeins</button><button type="button" data-rest="1">Scraps</button></div><div class="two"><button class="btn sm" type="button" id="scan-c">${I.code}Scan barcode</button><label class="btn sm ghost" for="scan-p" role="button">${I.camera}Photo of label</label></div><input type="file" id="scan-p" accept="image/*" hidden><p class="muted" id="scan-s" role="status">${preset?.barcode ? 'New barcode. Take a photo of the label to fill in the rest. Next time the barcode is enough.' : 'Let the app fill in the form for you.'}</p>` : '',
-    top: x && x[META[kind].amount] > 0 ? `<button class="btn block" type="button" id="take">I used this ${kind === 'yarn' ? 'yarn' : 'material'}</button>${kind === 'yarn' ? `<button class="btn ghost block" type="button" id="hold">${esc(heldBy(x).length ? `Reserved for ${heldBy(x).map((h) => h.name).join(', ')}` : 'Reserve for a project')}</button>` : ''}` : '',
+    top: x && x[META[kind].amount] > 0 ? `<button class="btn block" type="button" id="take">I used this ${kind === 'yarn' ? 'yarn' : 'material'}</button>${kind === 'yarn' ? `<button class="btn ghost block" type="button" id="hold">${esc(heldBy(x).length ? `Reserved for ${heldBy(x).map((h) => h.name).join(', ')}` : 'Reserve for a project')}</button>` : ''}` : soFar(added),
     mount: (el, close) => {
       const form = $('form', el); if (x) form.dataset.old = 1; if ($('#take', el)) $('#take', el).onclick = () => { close(); takeOut(kind, x); }; if ($('#hold', el)) $('#hold', el).onclick = () => { close(); reserveYarn(x); };
       form.addEventListener('input', (e) => { e.target.dataset.touched = 1; e.target.classList.remove('filled'); });
       if (kind !== 'yarn') return;
-      yarnPicker(form, x || preset || {});
+      if (!x) more = another(el, close); yarnPicker(form, x || preset || {}, null, '', added.length > 0);
       const from = x || preset || {}, full = form.elements.grams, fullLabel = full.closest('label').firstChild; let rest = false; if (from.loose) full.value = '';
       // Full skeins and grams stand next to each other under the color. Scraps have only the grams, next to the color.
       const sk = form.elements.skeins, skBox = sk.closest('label'), top = skBox.closest('.two'), pair = document.createElement('div'); pair.className = 'two'; top.after(pair);
@@ -466,7 +467,7 @@ function editStash(kind, x, preset) {
         finally { URL.revokeObjectURL(url); el.classList.remove('busy'); }
       };
     },
-    onSave: (o) => { if (o.barcode !== undefined) { o.barcode = o.barcode.replace(/\D/g, ''); if (o.barcode.length === 12) o.barcode = '0' + o.barcode; if (o.barcode) db.codes[o.barcode] = pickKeys(o); } if (kind === 'yarn') { const g = Number(o.left) || 0; o.rest = o.rest === '1'; o.loose = o.rest && !(o.grams > 0); delete o.left; if (o.rest) { if (o.loose) o.grams = 50; o.skeins = fine(g / o.grams); } else if (g && o.grams > 0) o.skeins = fine(o.skeins + g / o.grams); } if (x) Object.assign(x, o); else { db[kind].push({ id: uid(), at: Date.now(), ...o }); if (kind === 'yarn') recall(o); } const both = kind === 'yarn' && whole(o) && o.grams > 0 ? grams(o, bit(o)) : 0; if (kind === 'yarn' && tab === 'stash') { if (isRest(o)) ui.stash = 'scraps'; else if (!both || !x) ui.stash = 'yarn'; } toast(both ? `Saved. ${both} g of it is under Scraps` : 'Saved'); }, // show the tab it is in
+    onSave: (o) => { if (o.barcode !== undefined) { o.barcode = o.barcode.replace(/\D/g, ''); if (o.barcode.length === 12) o.barcode = '0' + o.barcode; if (o.barcode) db.codes[o.barcode] = pickKeys(o); } if (kind === 'yarn') { const g = Number(o.left) || 0; o.rest = o.rest === '1'; o.loose = o.rest && !(o.grams > 0); delete o.left; if (o.rest) { if (o.loose) o.grams = 50; o.skeins = fine(g / o.grams); } else if (g && o.grams > 0) o.skeins = fine(o.skeins + g / o.grams); } if (x) Object.assign(x, o); else { db[kind].push({ id: uid(), at: Date.now(), ...o }); if (kind === 'yarn') recall(o); } const both = kind === 'yarn' && whole(o) && o.grams > 0 ? grams(o, bit(o)) : 0; if (kind === 'yarn' && tab === 'stash') { if (isRest(o)) ui.stash = 'scraps'; else if (!both || !x) ui.stash = 'yarn'; } toast(both ? `Saved. ${both} g of it is under Scraps` : 'Saved'); if (more()) { const { shade, hue, colors, ...same } = pickKeys(o); editStash('yarn', null, { ...same, rest: o.rest }, [...added, { t: 'yarn', id: db.yarn.at(-1).id, n: o.skeins }]); } }, // show the tab it is in
     onDelete: x ? () => { for (const p of db.projects) for (const u of p.uses) if (u.id === x.id) u.care = x.care; db[kind] = db[kind].filter((y) => y !== x); for (const p of db.patterns) if (p.holds) { p.holds = p.holds.filter((h) => h.id !== x.id); if (!p.holds.length) delete p.holds; } } : null, // projects keep the washing advice
   });
 }
@@ -474,9 +475,9 @@ function editStash(kind, x, preset) {
 const recall = (y) => { const k = `${y.brand || ''}|${y.name}`; db.recent = [k, ...(db.recent || []).filter((q) => q !== k)].slice(0, 5); };
 // Choose the yarn by name and everything except the color is filled in.
 // With `fromStash` your own yarn comes first, also what is used up, and the yarn that was tapped is passed on (null when it is another one).
-function yarnPicker(form, { colors, shade, hue } = {}, fromStash, near = '') {
+function yarnPicker(form, { colors, shade, hue } = {}, fromStash, near = '', again = false) {
   const low = (t) => String(t || '').toLowerCase(), mineOf = (test) => (fromStash ? db.yarn.filter(test).sort((a, b) => (low(b.name) === low(near)) - (low(a.name) === low(near)) || (b.skeins > 0) - (a.skeins > 0) || (b.at || 0) - (a.at || 0)) : []);
-  const mineRows = (l) => l.map((y) => `<button type="button" class="own-y" data-mine="${y.id}"><span class="dot" style="background:${esc(paint(y))}"></span><span><b>${esc(hued(y))}</b><span>${esc([y.brand, y.skeins > 0 ? amount('yarn', y) : 'used up'].filter(Boolean).join(' · '))}</span></span></button>`).join('');
+  const mineRows = (l) => l.map((y) => `<button type="button" class="own-y" data-mine="${y.id}"><span class="dot" style="background:${esc(paint(y))}"></span><span><b>${esc(hued(y))}</b><span>${esc([y.brand, y.shade && `no. ${y.shade}`, y.skeins > 0 ? amount('yarn', y) : 'used up', !y.hue && !y.shade && 'no color name'].filter(Boolean).join(' · '))}</span></span></button>`).join('') + (l.length > 1 ? `<button type="button" class="own-y" data-compare><span class="dot">${I.camera}</span><span><b>Not sure which one?</b><span>Compare them with your project in a photo</span></span></button>` : '');
   const name = form.elements.name, box = document.createElement('div'), old = !!form.dataset.old; box.className = 'found'; box.hidden = true; name.closest('.field').after(box); name.setAttribute('aria-controls', 'found'); box.id = 'found';
   $('.pick', form).insertAdjacentHTML('afterend', '<span class="mix" hidden></span><input type="hidden" name="colors">' + (form.elements.shade ? '' : `<input type="hidden" name="shade" value="${esc(shade || '')}"><input type="hidden" name="hue" value="${esc(hue || '')}">`)); if (colors) setPrint(form, colors); form.elements.color.addEventListener('input', () => setPrint(form, ''));
   import('./yarns.js').then(({ findYarn, BRANDS, printsOf }) => {
@@ -496,6 +497,7 @@ function yarnPicker(form, { colors, shade, hue } = {}, fromStash, near = '') {
     form.addEventListener('mousedown', () => { down = true; addEventListener('mouseup', () => { down = false; setTimeout(close); }, { once: true }); });
     form.addEventListener('focusin', () => { if (!down) close(); });
     box.onclick = (e) => {
+      if (e.target.closest('[data-compare]')) { compareColors(); return; }
       const m = e.target.closest('[data-maker]'); if (m) { brand = m.dataset.maker; show(); $('.chip.on', box).focus({ preventScroll: true }); return; }
       const own = db.yarn.find((q) => q.id === e.target.closest('[data-mine]')?.dataset.mine);
       if (own) {
@@ -510,6 +512,7 @@ function yarnPicker(form, { colors, shade, hue } = {}, fromStash, near = '') {
       done = name.value; name.blur(); box.className = 'found picked'; box.innerHTML = `<p role="status">${esc([y.brand, y.name].filter(Boolean).join(' '))} is filled in. ${!form.elements.gauge ? 'Now add how much you used, and choose the color.' : y.gauge && y.needles || y.own ? 'Now choose the color.' : `Look at your label for the ${y.needles ? 'gauge' : 'needles and gauge'}, and choose the color.`}</p>`; pickColor();
       const same = mineOf((q) => low(q.name) === low(y.name) && (!q.brand || low(q.brand) === low(y.brand))); if (same.length) box.innerHTML += `<h3>In your stash</h3>${mineRows(same)}`;
     };
+    if (again) { done = name.value; pickColor(); return; } // the same yarn in another color
     if (document.activeElement === name || (fromStash && !old && db.yarn.length)) show();
   });
 }
@@ -550,6 +553,27 @@ function scanColor(done) {
   $('#aim-p', el).onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f || !a) return; const url = URL.createObjectURL(f); try { const img = await loadImage(url); if (!open) return; a.photo(img); $('#aim-l', el).hidden = true; press(false); w.textContent = 'Tap white paper'; say('Tap the yarn in the photo', 2500); } catch { toast('That file could not be opened as a photo'); } finally { URL.revokeObjectURL(url); } };
   import('./shade.js').then(async (m) => { const t = await m.aim(box, $('.ring', el), $('.dot-w', el), show); if (!open) { t.stop(); return; } a = t; await a.start(); $('#aim-l', el).hidden = !a.lamp; })
     .catch((e) => { if (open) say(e?.name === 'NotAllowedError' ? 'The camera is blocked. Allow it in your browser settings, or use a photo.' : 'The camera could not start. Use a photo instead.', 6e5); });
+}
+// One photo with the project and the skeins next to each other. Tap the project first, then every skein.
+function compareColors() {
+  const el = document.createElement('div'); el.className = 'viewer cam aim cmp'; let px = null, taps = [], K = null;
+  el.innerHTML = `<header><button class="round" data-x aria-label="Close">${I.close}</button><b>Which yarn is it?</b></header><div class="cam-v"><canvas hidden></canvas><div class="cmp-i"><p>Lay the skeins right next to the finished piece, in daylight and without shadows. Take one photo of all of it.</p></div></div>
+    <div class="aim-f"><p class="cmp-s" role="status">The light is the same for all of them in one photo, so the colors can be compared.</p><div class="two"><label class="btn sm" for="cmp-p" role="button">${I.camera}<span>Add photo</span></label><button class="btn sm ghost" id="cmp-u" disabled>Undo tap</button></div><input type="file" id="cmp-p" accept="image/*" hidden></div>`;
+  document.body.append(el); guard(); $('[data-x]', el).onclick = () => el.remove(); const c = $('canvas', el), g = c.getContext('2d', { willReadFrequently: true }), box = $('.cam-v', el);
+  const size = () => Math.max(c.width, c.height) * 0.028;
+  const show = () => {
+    $$('.tap', el).forEach((t) => t.remove()); const s = Math.min(box.clientWidth / c.width, box.clientHeight / c.height), skeins = taps.slice(1), R = skeins.length ? K.rank(taps[0].c, skeins.map((t) => t.c)) : null, best = R && R.sure === 'yes' && skeins.length > 1 ? R.order[0].i : -1;
+    taps.forEach((t, i) => { const d = document.createElement('span'); d.className = 'tap' + (i - 1 === best ? ' best' : ''); d.textContent = i || '★'; d.style.left = `${box.clientWidth / 2 + (t.x - c.width / 2) * s}px`; d.style.top = `${box.clientHeight / 2 + (t.y - c.height / 2) * s}px`; box.append(d); });
+    $('#cmp-u', el).disabled = !taps.length;
+    $('.cmp-s', el).textContent = !taps.length ? 'Tap the finished piece' : !skeins.length ? 'Now tap the first skein' : skeins.length < 2 ? 'Tap the next skein' : R.sure === 'yes' ? `Skein ${best + 1} matches best.` : R.sure === 'none' ? 'None of them match well. Was the piece made with another yarn?' : `Skein ${R.order[0].i + 1} and ${R.order[1].i + 1} are too close to tell apart here. Check the color number on the labels.`;
+  };
+  addEventListener('resize', function again() { if (!el.isConnected) removeEventListener('resize', again); else if (px) show(); });
+  c.onclick = (e) => { if (!px || taps.length > 8) return; const b = c.getBoundingClientRect(), s = Math.min(b.width / c.width, b.height / c.height), x = (e.clientX - b.left - b.width / 2) / s + c.width / 2, y = (e.clientY - b.top - b.height / 2) / s + c.height / 2; if (x < 0 || y < 0 || x >= c.width || y >= c.height) return; taps.push({ x, y, c: K.spotColor(px, x, y, size()) }); show(); };
+  $('#cmp-u', el).onclick = () => { taps.pop(); show(); };
+  $('#cmp-p', el).onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return; const url = URL.createObjectURL(f);
+    try { K ||= await import('./compare.js'); const img = await loadImage(url), z = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight)); c.width = Math.round(img.naturalWidth * z); c.height = Math.round(img.naturalHeight * z); g.drawImage(img, 0, 0, c.width, c.height); px = g.getImageData(0, 0, c.width, c.height); taps = []; c.hidden = false; $('.cmp-i', el).hidden = true; $('[for=cmp-p] span', el).textContent = 'New photo'; show(); } catch { toast('That file could not be opened as a photo'); } finally { URL.revokeObjectURL(url); }
+  };
 }
 const stashItem = (u) => db[u.t]?.find((x) => x.id === u.id);
 
@@ -708,13 +732,14 @@ function pastYarn(p, u, added = []) {
       { key: 'name', label: 'Name', ph: 'Search or type, for example Air', req: true },
       { key: 'n', label: 'Skeins used', type: 'number', half: true }, { key: 'g', label: '+ grams', type: 'number', ph: '0', half: true },
       { key: 'color', label: 'Color', type: 'color', def: '#68b9ad', half: true }, { key: 'grams', label: 'Grams per skein', type: 'number', half: true },
+      { key: 'shade', label: 'Color number', ph: '136', half: true }, { key: 'hue', label: 'Color name', ph: 'Dusty rose', half: true },
       { key: 'meters', label: 'Meters per skein', type: 'number', half: true }, { key: 'fiber', label: 'Fiber', ph: '100% wool', half: true },
     ],
     mount: (el, close) => {
       const form = $('form', el), f = form.elements; if (u) form.dataset.old = 1; else more = another(el, () => { close(); openShop(added); }); form.addEventListener('input', (e) => { e.target.dataset.touched = 1; e.target.classList.remove('filled'); }); let own = u?.y && db.yarn.find((y) => y.id === u.y);
       f.n.closest('.two').insertAdjacentHTML('afterend', '<div class="stack tight" id="rem"><b>Or write what is left</b><div class="two"><label class="field">Full skeins<input name="ln" type="number" min="0" step="any" inputmode="decimal" placeholder="0"></label><label class="field">+ grams<input name="lg" type="number" min="0" step="any" inputmode="decimal" placeholder="0"></label></div><p class="muted" id="rem-s" role="status" hidden></p></div><label class="tick" id="off"><input type="checkbox" name="off" value="1"><span></span></label><input type="hidden" name="y">');
       let have = 0, wrong = ''; const say = (t) => { $('#rem-s', el).textContent = t; $('#rem-s', el).hidden = !t; };
-      const link = (y) => { own = y; f.y.value = y ? y.id : ''; have = y ? fine((Number(y.skeins) || 0) + (u?.y === y.id ? u.off || 0 : 0)) : 0; f.ln.value = f.lg.value = ''; wrong = ''; say('');
+      const link = (y) => { if (own && !y) f.shade.value = f.hue.value = ''; own = y; f.y.value = y ? y.id : ''; have = y ? fine((Number(y.skeins) || 0) + (u?.y === y.id ? u.off || 0 : 0)) : 0; f.ln.value = f.lg.value = ''; wrong = ''; say('');
         $('#rem', el).hidden = !(have > 0); f.ln.closest('label').hidden = !!y && y.grams > 0 && !whole(y, have); f.lg.closest('label').hidden = !(y?.grams > 0); f.lg.closest('label').firstChild.data = f.ln.closest('label').hidden ? 'Grams' : '+ grams';
         $('#off', el).hidden = !(have > 0); if (!(have > 0)) f.off.checked = false; else $('#off span', el).textContent = `Take it off my stash too (${amount('yarn', y, have)} there)`; };
       link(own || null); f.off.checked = !!u?.off; yarnPicker(form, u, link, added.at(-1)?.name);
@@ -732,7 +757,8 @@ function pastYarn(p, u, added = []) {
     },
     onSave: (o) => {
       o.n = fine(o.n + (o.g ? o.g / o.grams : 0)); delete o.g; delete o.ln; delete o.lg; if (u) delete u.unit; o.taken = o.n;
-      unlink(u); const y = db.yarn.find((q) => q.id === o.y), off = y && o.off ? Math.min(o.n, Number(y.skeins) || 0) : 0; if (y) y.skeins = fine(y.skeins - off); o.off = off; o.care = y?.care || careForFiber(o.fiber || o.name) || undefined;
+      unlink(u); const y = db.yarn.find((q) => q.id === o.y), off = y && o.off ? Math.min(o.n, Number(y.skeins) || 0) : 0; if (y) y.skeins = fine(y.skeins - off); o.off = off; if (y) for (const k of ['shade', 'hue']) if (o[k] && !y[k]) y[k] = o[k]; // the name is learned for the stash too
+      o.care = y?.care || careForFiber(o.fiber || o.name) || undefined;
       if (u) { Object.assign(u, o); toast('Saved'); return; }
       const x = { t: 'yarn', id: uid(), past: true, ...o }; p.uses.push(x); if (more()) pastYarn(p, undefined, [...added, x]); else openShop([...added, x]);
     },
@@ -1046,7 +1072,7 @@ function editPattern(p) {
   sheet(`<h2>${p ? 'Edit pattern' : 'New pattern'}</h2><form class="stack">
     <div class="field">Pattern PDF
       <label class="attach" for="f-pdf"><svg viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5"/></svg><span id="pdf-label"></span></label>
-      <input type="file" id="f-pdf" accept="application/pdf,.pdf" hidden>
+      <input type="file" id="f-pdf" accept="application/pdf,.pdf" ${p ? '' : 'multiple '}hidden>
       <p class="muted">The app reads the PDF and fills in what it finds. Check it before you save.</p>
       <p class="muted" id="pdf-read" role="status" hidden></p><div class="row" id="pdf-actions"></div></div>
     ${text('name', 'Name *', 'e.g., Cozy cable sweater').replace('<input', '<input required')}
@@ -1073,7 +1099,7 @@ function editPattern(p) {
     paint();
     $$('[name=craft]', el).forEach((i) => (i.onchange = () => { craftSet = true; }));
     $('#f-pdf', el).onchange = async (e) => {
-      const f = e.target.files[0]; if (!f) return;
+      const f = e.target.files[0]; if (!f) return; if (e.target.files.length > 1) { const all = [...e.target.files]; close(); addMany(all); return; }
       if (f.size > 60e6) { toast('That PDF is over 60 MB, which is too big'); return; }
       $('#pdf-label', el).textContent = 'Reading the PDF…';
       try {
@@ -1081,7 +1107,7 @@ function editPattern(p) {
         const txt = await P.text(buf).catch(() => '');
         pdf = { buf, name: f.name, pages: info.pages, thumb: info.thumb, text: txt.trim().length > 80 ? txt : '' };
         const fill = (k, val) => { const i = $('#f-' + k, el); if (val && !i.value.trim()) { i.value = val; return 1; } return 0; };
-        fill('name', (/[0-9a-f]{8}-[0-9a-f]{4}|^untitled|^microsoft word/i.test(info.title) ? '' : info.title) || f.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' '));
+        fill('name', pdfName(info, f));
         const use = (t) => {
           const found = G.details(t), c = found.craft && $(`[name=craft][value=${found.craft}]`, el); if (c && !craftSet) c.checked = true;
           const n = fill('sizes', found.sizes.join(', ')) + fill('gauge', found.gauge) + fill('tools', found.tools) + fill('weight', found.weight); toast(n ? `Filled in ${n} fields from the PDF` : 'PDF added');
@@ -1121,6 +1147,40 @@ function editPattern(p) {
 // One shelf per craft, so knitting and crochet patterns are kept apart. A single craft needs no heading.
 function shelves(list) {
   const by = CRAFTS.map((c) => [c, list.filter((p) => (p.craft || 'Knitting') === c)]).filter(([, l]) => l.length); return by.length > 1 ? by : [['', list]];
+}
+/* ---------- many PDFs at once ---------- */
+const pdfName = (info, f) => (/[0-9a-f]{8}-[0-9a-f]{4}|^untitled|^microsoft word/i.test(info.title) ? '' : info.title) || f.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ');
+// What the text of a pattern says about itself, without writing over what is there.
+function learn(rec, found) { if (found.craft) rec.craft = found.craft; rec.sizes ||= found.sizes.join(', '); for (const k of ['gauge', 'tools', 'weight']) rec[k] ||= found[k]; }
+let adding = false;
+// Every PDF becomes a pattern of its own, without a form. One at a time, so the phone keeps up. It goes on if the window is closed.
+async function addMany(files) {
+  if (adding) { toast('Still adding the last ones'); return; } adding = true;
+  const jobs = files.map((f) => ({ f, name: f.name.replace(/\.pdf$/i, ''), say: 'Waiting…' })), scans = []; let el, over = false;
+  const added = () => jobs.filter((j) => j.ok).length, many = (n) => `${n} ${n === 1 ? 'pattern' : 'patterns'}`;
+  const paint = () => { if (!el?.isConnected) return; $('h2', el).textContent = over ? `${many(added())} added` : `Adding ${many(jobs.length)}`; $('#many-d', el).textContent = over ? 'Done' : 'Hide this';
+    $$('[data-j]', el).forEach((b, i) => { const j = jobs[i]; b.disabled = !j.rec; $('b', b).textContent = j.rec?.name || j.name; $('.txt span', b).textContent = j.say; if (j.rec?.thumb && !$('img', b)) $('.cover', b).innerHTML = `<img src="${j.rec.thumb}" alt="">`; }); };
+  const close = sheet(`<h2></h2><p class="muted">Name, craft, sizes and gauge are read from each PDF. Tap one to look at it.</p><div class="list" role="status">${jobs.map((_, i) => `<button class="card item" data-j="${i}" disabled><span class="cover">${I.book}</span><span class="txt"><b></b><span></span></span></button>`).join('')}</div><button class="btn block" id="many-d"></button>`, (box) => { el = box; });
+  $('#many-d', el).onclick = close; $$('[data-j]', el).forEach((b, i) => (b.onclick = () => { close(); ui.pat = 'mine'; go('patterns', jobs[i].rec.id); })); paint();
+  try {
+    const P = await import('./pdf.js'), G = await import('./guide.js');
+    for (const j of jobs) {
+      j.say = 'Reading…'; paint(); let info, buf;
+      if (j.f.size > 60e6) { j.say = 'Over 60 MB, which is too big'; continue; }
+      try { buf = await j.f.arrayBuffer(); info = await P.cover(buf); } catch { j.say = 'Could not be read as a PDF'; continue; }
+      const same = db.patterns.find((p) => p.pdf?.name === j.f.name && p.pdf.pages === info.pages); if (same) { j.rec = same; j.say = 'You have this already'; continue; }
+      const txt = await P.text(buf).catch(() => ''), rec = { id: uid(), at: Date.now(), name: pdfName(info, j.f), designer: '', craft: 'Knitting', kind: 'Other', level: 'Unspecified', pdf: { name: j.f.name, pages: info.pages }, thumb: info.thumb };
+      const good = txt.trim().length > 80; if (good) learn(rec, G.details(txt));
+      try { await filePut(rec.id, buf); if (good) await filePut(textKey(rec.id), txt); } catch { fileDel(rec.id).catch(() => {}); j.say = 'Could not be saved. Your phone may be full.'; continue; }
+      db.patterns.push(rec); save(); j.rec = rec; j.ok = true; j.say = [rec.craft, `${info.pages} ${info.pages === 1 ? 'page' : 'pages'}`].join(' · '); if (!good) { scans.push(j); j.say += ' · pictures, read in a moment'; } paint();
+    }
+    navigator.storage?.persist?.(); over = true; paint(); if (tab === 'patterns' && !ui.open && !$('.viewer')) render(); if (!el.isConnected) toast(`${many(added())} added`);
+    for (const j of scans) { // pages that are pictures take longer
+      const { rec } = j, here = () => db.patterns.includes(rec);
+      const t = await readScan(rec.id, await fileGet(rec.id), (n, of) => { if (!here()) return false; j.say = `Reading page ${n} of ${of}…`; paint(); }).catch(() => '');
+      if (!here()) { fileDel(textKey(rec.id)).catch(() => {}); fileDel(spotKey(rec.id)).catch(() => {}); continue; } if (t) { learn(rec, G.details(t)); save(); } j.say = t ? `${rec.craft} · ready to follow` : 'The pages could not be read, but you can open the PDF'; paint();
+    }
+  } catch { toast('The PDF reader could not start. Check your connection the first time you use it.'); close(); } finally { adding = false; }
 }
 /* ---------- find patterns ---------- */
 // The app opens the search of the site. The pattern stays with its designer: only the link, the name and the designer are saved here.
@@ -1326,6 +1386,7 @@ const screens = {
     const f = ui.filter, list = sorted(db.patterns).filter((p) => f === 'all' || (f === 'can' ? match(p)?.ok : f === 'queue' ? p.queue : (p.craft || 'Knitting') === f));
     view.innerHTML = `<div class="page">
       <div class="head"><h1>Patterns</h1><button class="round" id="add" aria-label="New pattern">${I.plus}</button></div>${patternTabs('mine')}
+      <label class="btn sm ghost block" for="many" role="button">${I.plus}Add several PDFs</label><input type="file" id="many" accept="application/pdf,.pdf" multiple hidden>
       ${searchBar('Search patterns')}
       ${chips([['all', 'All'], ['can', 'From my stash'], ['queue', 'Want to make'], ...CRAFTS.slice(0, 4).map((c) => [c, c])], f, 'f')}
       ${list.length ? shelves(list).map(([craft, own]) => `${craft ? `<div class="shelf"><h2>${esc(craft)}</h2><span>${own.length}</span></div>` : ''}<div class="list">${own.map((p) => `<button class="card item" data-id="${p.id}">${thumb(p, I.book)}<span class="txt"><b>${esc(p.name)}</b><span>${esc([p.designer, p.craft, p.kind].filter(Boolean).join(' · '))}</span></span>${p.holds ? '<span class="pill">Yarn reserved</span>' : match(p)?.ok ? '<span class="pill">In stash</span>' : ''}</button>`).join('')}</div>`).join('')
@@ -1334,7 +1395,7 @@ const screens = {
       ${db.designs.length ? `<div class="grid2">${db.designs.slice().reverse().map((d) => `<button class="design" data-d="${d.id}"><img src="${d.thumb}" alt=""><b>${esc(d.name)}</b></button>`).join('')}</div>`
         : '<p class="muted">Designs you save in the studio show up here.</p>'}
     </div>`;
-    bindTabs(); $('#add').onclick = () => editPattern(); if ($('#add2')) $('#add2').onclick = () => editPattern();
+    bindTabs(); $('#many').onchange = (e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) addMany(l); }; $('#add').onclick = () => editPattern(); if ($('#add2')) $('#add2').onclick = () => editPattern();
     $$('[data-f]').forEach((b) => (b.onclick = () => { ui.filter = b.dataset.f; const x = $('.scroller').scrollLeft; render(); $('.scroller').scrollLeft = x; }));
     $$('[data-id]').forEach((b) => (b.onclick = () => go(tab, b.dataset.id)));
     $$('[data-d]').forEach((b) => (b.onclick = () => openDesign(db.designs.find((d) => d.id === b.dataset.d))));
@@ -1690,6 +1751,6 @@ fromHash();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   // A new version takes over quietly when nothing is open; otherwise the next time the app is opened.
-  let had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !$('.scrim, .viewer') && !ui.photo) location.reload(); had = true; });
+  let had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !$('.scrim, .viewer') && !ui.photo && !adding) location.reload(); had = true; });
   navigator.serviceWorker.register('sw.js').then((r) => document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {});
 }
