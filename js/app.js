@@ -151,21 +151,21 @@ const sorted = (list, key = 'name') => {
 };
 // The yarn stash under headings: [heading, yarns]. Type and color are the same as in the yarn shop.
 const LOTS = [[10, '10 skeins or more'], [5, '5 to 9 skeins'], [2, '2 to 4 skeins'], [1, '1 skein']];
-function stashGroups(list, by) {
-  const n = (x) => Number(x.skeins) || 0, put = (names, of) => names.map((g) => [g, list.filter((x) => of(x) === g)]).filter(([, l]) => l.length);
+const PARTS = [[50, '50 g or more'], [20, '20 to 49 g'], [0, 'Less than 20 g']];
+function stashGroups(list, by, scraps) {
+  const n = (x) => (scraps ? grams(x) : Number(x.skeins) || 0), lots = scraps ? PARTS : LOTS, put = (names, of) => names.map((g) => [g, list.filter((x) => of(x) === g)]).filter(([, l]) => l.length);
   if (by === 'type') return put(ORDER, kindOf).map(([g, l]) => [g, l.sort((a, b) => COLORS.indexOf(shelfOf(a)) - COLORS.indexOf(shelfOf(b)))]);
   if (by === 'color') return put(COLORS, shelfOf);
-  if (by === 'rest') return [['Leftovers', list.filter(isRest)]];
   if (by !== 'amount') return [['', list]];
   list.sort((a, b) => (ui.few ? n(a) - n(b) : n(b) - n(a)));
-  const l = put([...LOTS.map(([, t]) => t), 'Leftovers'], (x) => (isRest(x) ? 'Leftovers' : LOTS.find(([least]) => n(x) >= least)[1])); return ui.few ? l.reverse() : l;
+  const l = put(lots.map(([, t]) => t), (x) => lots.find(([least]) => n(x) >= least)[1]); return ui.few ? l.reverse() : l;
 }
 const skeinSum = (l) => { const n = round(l.reduce((s, x) => s + Number(x.skeins), 0)); return `${fmt(n)} ${META.yarn.unit({}, n)}`; };
 function bindSearch() {
   const q = $('#q');
   q?.addEventListener('input', () => { ui.q = q.value; const pos = q.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); });
   $('#sort')?.addEventListener('click', () => {
-    if (tab === 'stash' && ui.stash === 'yarn' && db.stashBy === 'amount') { ui.few = !ui.few; toast(ui.few ? 'Least first' : 'Most first'); render(); return; }
+    if (tab === 'stash' && ['yarn', 'scraps'].includes(ui.stash) && db.stashBy === 'amount') { ui.few = !ui.few; toast(ui.few ? 'Least first' : 'Most first'); render(); return; }
     ui.sort = ui.sort === 'new' ? 'az' : 'new'; toast(ui.sort === 'new' ? 'Newest first' : 'A to Z'); render(); });
 }
 const chips = (opts, cur, attr) => `<div class="scroller flush">${opts.map(([k, l]) => `<button class="chip ${k === cur ? 'on' : ''}" data-${attr}="${k}">${esc(l)}</button>`).join('')}</div>`;
@@ -395,7 +395,7 @@ function editStash(kind, x, preset) {
   const status = (el, t) => { $('#scan-s', el).textContent = t; };
   formSheet({
     title: x ? x.name : `Add ${META[kind].one}`, value: x || preset, fields: STASH_FIELDS[kind],
-    intro: kind === 'yarn' ? `<div class="seg wide" role="group" aria-label="How do you count it?"><button type="button" data-rest="">Full skeins</button><button type="button" data-rest="1">Leftovers</button></div><div class="two"><button class="btn sm" type="button" id="scan-c">${I.code}Scan barcode</button><label class="btn sm ghost" for="scan-p" role="button">${I.camera}Photo of label</label></div><input type="file" id="scan-p" accept="image/*" hidden><p class="muted" id="scan-s" role="status">${preset?.barcode ? 'New barcode. Take a photo of the label to fill in the rest. Next time the barcode is enough.' : 'Let the app fill in the form for you.'}</p>` : '',
+    intro: kind === 'yarn' ? `<div class="seg wide" role="group" aria-label="How do you count it?"><button type="button" data-rest="">Full skeins</button><button type="button" data-rest="1">Scraps</button></div><div class="two"><button class="btn sm" type="button" id="scan-c">${I.code}Scan barcode</button><label class="btn sm ghost" for="scan-p" role="button">${I.camera}Photo of label</label></div><input type="file" id="scan-p" accept="image/*" hidden><p class="muted" id="scan-s" role="status">${preset?.barcode ? 'New barcode. Take a photo of the label to fill in the rest. Next time the barcode is enough.' : 'Let the app fill in the form for you.'}</p>` : '',
     top: x && x[META[kind].amount] > 0 ? `<button class="btn block" type="button" id="take">I used this ${kind === 'yarn' ? 'yarn' : 'material'}</button>` : '',
     mount: (el, close) => {
       const form = $('form', el); if (x) form.dataset.old = 1; if ($('#take', el)) $('#take', el).onclick = () => { close(); takeOut(kind, x); };
@@ -432,7 +432,7 @@ function editStash(kind, x, preset) {
         finally { URL.revokeObjectURL(url); el.classList.remove('busy'); }
       };
     },
-    onSave: (o) => { if (o.barcode !== undefined) { o.barcode = o.barcode.replace(/\D/g, ''); if (o.barcode.length === 12) o.barcode = '0' + o.barcode; if (o.barcode) db.codes[o.barcode] = pickKeys(o); } if (kind === 'yarn') { const g = Number(o.left) || 0; o.rest = o.rest === '1'; o.loose = o.rest && !(o.grams > 0); delete o.left; if (o.rest) { if (o.loose) o.grams = 50; o.skeins = fine(g / o.grams); } } if (x) Object.assign(x, o); else db[kind].push({ id: uid(), at: Date.now(), ...o }); toast('Saved'); },
+    onSave: (o) => { if (o.barcode !== undefined) { o.barcode = o.barcode.replace(/\D/g, ''); if (o.barcode.length === 12) o.barcode = '0' + o.barcode; if (o.barcode) db.codes[o.barcode] = pickKeys(o); } if (kind === 'yarn') { const g = Number(o.left) || 0; o.rest = o.rest === '1'; o.loose = o.rest && !(o.grams > 0); delete o.left; if (o.rest) { if (o.loose) o.grams = 50; o.skeins = fine(g / o.grams); } } if (x) Object.assign(x, o); else db[kind].push({ id: uid(), at: Date.now(), ...o }); if (kind === 'yarn' && tab === 'stash') ui.stash = isRest(o) ? 'scraps' : 'yarn'; toast('Saved'); }, // show the tab it is in
     onDelete: x ? () => { for (const p of db.projects) for (const u of p.uses) if (u.id === x.id) u.care = x.care; db[kind] = db[kind].filter((y) => y !== x); } : null, // projects keep the washing advice
   });
 }
@@ -1099,17 +1099,17 @@ const screens = {
   },
 
   stash() {
-    const k = ui.stash, M = META[k], list = sorted(db[k]), by = db.stashBy || '', rest = k === 'yarn' && by === 'rest', add = () => editStash(k, null, rest ? { rest: true } : undefined);
+    const scraps = ui.stash === 'scraps', k = scraps ? 'yarn' : ui.stash, M = META[k], mine = k === 'yarn' ? db.yarn.filter((y) => isRest(y) === scraps) : db[k], list = sorted(mine), by = db.stashBy === 'rest' ? '' : db.stashBy || '', add = () => editStash(k, null, scraps ? { rest: true } : undefined);
     const row = (x) => `<button class="card item" data-id="${x.id}"><span class="dot" style="background:${esc(paint(x))}"></span><span class="txt"><b${x.colors ? ' class="whole"' : ''}>${esc(called(x))}</b><span>${esc((k === 'yarn' ? [x.brand, x.weight, x.meters ? `${x.meters} m` : '', x.care?.wash === 'hand' ? 'hand wash' : ''] : [x.kind, x.size]).filter(Boolean).join(' · '))}</span></span>${M.amount ? `<span class="pill ${x[M.amount] > 0 ? 'idle' : 'wip'}">${x[M.amount] > 0 ? esc(amount(k, x)) : 'Used up'}</span>` : ''}</button>`, left = list.filter((x) => !M.amount || x[M.amount] > 0), gone = list.filter((x) => !left.includes(x));
-    const skeins = db.yarn.reduce((s, y) => s + (Number(y.skeins) || 0), 0), meters = db.yarn.reduce((s, y) => s + (y.skeins * y.meters || 0), 0);
+    const skeins = mine.reduce((s, y) => s + (Number(y.skeins) || 0), 0), weight = mine.reduce((s, y) => s + grams(y), 0), meters = mine.reduce((s, y) => s + (y.skeins * y.meters || 0), 0);
     view.innerHTML = `<div class="page">
-      <div class="head"><h1>${M.title}</h1><button class="round" id="add" aria-label="Add">${I.plus}</button></div>
-      <div class="seg wide">${[['yarn', 'Yarn'], ['mats', 'Fabric'], ['tools', 'Tools']].map(([s, l]) => `<button data-s="${s}" class="${s === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      ${k === 'yarn' ? `<div class="stats"><div><b>${fmt(skeins)}</b><span>skeins</span></div><div><b>${fmt(Math.round(meters))}</b><span>meters</span></div><button id="pile"><b>${fmt(usedSum(usedYarn()))}</b><span>used ›</span></button></div>` : ''}
-      ${searchBar('Search your stash')}
-      ${k === 'yarn' && (db.yarn.length > 1 || by) ? chips([['', ui.sort === 'az' ? 'A to Z' : 'Newest'], ['type', 'Type'], ['color', 'Color'], ['amount', 'Amount'], ['rest', 'Leftovers']], by, 'by').replace('scroller flush', 'by-row') : ''}
-      ${list.length ? (k === 'tools' ? toolCase(list) : `${(k === 'yarn' ? stashGroups(left, by) : [['', left]]).filter(([, l]) => l.length).map(([g, l]) => `${g ? `<div class="shelf"><h2>${esc(g)}</h2><span>${by === 'amount' ? l.length : by === 'rest' ? `${l.reduce((s, x) => s + grams(x), 0)} g` : skeinSum(l)}</span></div>` : ''}<div class="list">${l.map(row).join('')}</div>`).join('')}${rest && !left.some(isRest) ? '<p class="muted">No leftovers here yet. Tap + and write how many grams you have.</p>' : ''}${gone.length && !rest ? `<div class="shelf"><h2>Used up</h2><span>${gone.length}</span></div><div class="list gone">${gone.map(row).join('')}</div>` : ''}`)
-        : `<div class="dashed"><h2>${ui.q ? 'Nothing matches' : 'Nothing here yet'}</h2><button class="btn" id="add2">Add ${M.one}</button></div>`}
+      <div class="head"><h1>${scraps ? 'Scrap yarn' : M.title}</h1><button class="round" id="add" aria-label="Add">${I.plus}</button></div>
+      <div class="seg wide">${[['yarn', 'Yarn'], ['scraps', 'Scraps'], ['mats', 'Fabric'], ['tools', 'Tools']].map(([s, l]) => `<button data-s="${s}" class="${s === ui.stash ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${k === 'yarn' ? `<div class="stats">${scraps ? `<div><b>${weight}</b><span>grams</span></div>` : `<div><b>${fmt(skeins)}</b><span>skeins</span></div>`}<div><b>${fmt(Math.round(meters))}</b><span>meters</span></div><button id="pile"><b>${fmt(usedSum(usedYarn()))}</b><span>used ›</span></button></div>` : ''}
+      ${searchBar(scraps ? 'Search your scraps' : 'Search your stash')}
+      ${k === 'yarn' && mine.length > 1 ? chips([['', ui.sort === 'az' ? 'A to Z' : 'Newest'], ['type', 'Type'], ['color', 'Color'], ['amount', 'Amount']], by, 'by').replace('scroller flush', 'by-row') : ''}
+      ${list.length ? (k === 'tools' ? toolCase(list) : `${(k === 'yarn' ? stashGroups(left, mine.length > 1 ? by : '', scraps) : [['', left]]).filter(([, l]) => l.length).map(([g, l]) => `${g ? `<div class="shelf"><h2>${esc(g)}</h2><span>${by === 'amount' ? l.length : scraps ? `${l.reduce((s, x) => s + grams(x), 0)} g` : skeinSum(l)}</span></div>` : ''}<div class="list">${l.map(row).join('')}</div>`).join('')}${gone.length ? `<div class="shelf"><h2>Used up</h2><span>${gone.length}</span></div><div class="list gone">${gone.map(row).join('')}</div>` : ''}`)
+        : `<div class="dashed"><h2>${ui.q ? 'Nothing matches' : scraps ? 'No scraps yet' : 'Nothing here yet'}</h2>${scraps && !ui.q ? '<p class="muted">Put a leftover ball on the kitchen scale and write the grams. Yarn with less than one skein left comes here by itself.</p>' : ''}<button class="btn" id="add2">Add ${scraps ? 'scrap yarn' : M.one}</button></div>`}
     </div>`;
     if ($('#pile')) $('#pile').onclick = toShop; $('#add').onclick = add; if ($('#add2')) $('#add2').onclick = add;
     $$('[data-by]').forEach((b) => (b.onclick = () => { db.stashBy = b.dataset.by; save(); render(); }));
