@@ -474,3 +474,5 @@ body:has(.till.inline) #toast { bottom: calc(var(--nav-h) + var(--safe-b) + 76px
 .item .txt span.wrap { white-space: normal; } a.card.item { text-decoration: none; color: inherit; }
 .tick { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; } .tick input { width: 22px; height: 22px; accent-color: var(--moss); }
 #hold { white-space: normal; }
+.found h3 { font-size: 14px; padding: 12px 16px 4px; margin: 0; } .found .own-y { display: flex; align-items: center; gap: 12px; } .found .own-y .dot { width: 40px; height: 40px; border-radius: 13px; flex: none; } .found .own-y > span:last-child { min-width: 0; display: grid; }
+.found .own-y { width: 100%; text-align: left; padding: 9px 16px; border-bottom: 1px solid var(--sand); } .found .own-y .dot { opacity: 1; margin: 0; } .found .own-y > span:last-child { opacity: 1; margin: 0; } .found.picked h3, .found.picked .own-y { padding-inline: 0; }

@@ -473,7 +473,10 @@ function editStash(kind, x, preset) {
 // The yarn chosen last is first in the list next time, so more colors of it are quick to add.
 const recall = (y) => { const k = `${y.brand || ''}|${y.name}`; db.recent = [k, ...(db.recent || []).filter((q) => q !== k)].slice(0, 5); };
 // Choose the yarn by name and everything except the color is filled in.
-function yarnPicker(form, { colors, shade, hue } = {}) {
+// With `fromStash` your own yarn comes first, also what is used up, and the yarn that was tapped is passed on (null when it is another one).
+function yarnPicker(form, { colors, shade, hue } = {}, fromStash) {
+  const low = (t) => String(t || '').toLowerCase(), mineOf = (test) => (fromStash ? db.yarn.filter(test).sort((a, b) => (b.skeins > 0) - (a.skeins > 0) || (b.at || 0) - (a.at || 0)) : []);
+  const mineRows = (l) => l.map((y) => `<button type="button" class="own-y" data-mine="${y.id}"><span class="dot" style="background:${esc(paint(y))}"></span><span><b>${esc(hued(y))}</b><span>${esc([y.brand, y.skeins > 0 ? amount('yarn', y) : 'used up'].filter(Boolean).join(' · '))}</span></span></button>`).join('');
   const name = form.elements.name, box = document.createElement('div'), old = !!form.dataset.old; box.className = 'found'; box.hidden = true; name.closest('.field').after(box); name.setAttribute('aria-controls', 'found'); box.id = 'found';
   $('.pick', form).insertAdjacentHTML('afterend', '<span class="mix" hidden></span><input type="hidden" name="colors">' + (form.elements.shade ? '' : `<input type="hidden" name="shade" value="${esc(shade || '')}"><input type="hidden" name="hue" value="${esc(hue || '')}">`)); if (colors) setPrint(form, colors); form.elements.color.addEventListener('input', () => setPrint(form, ''));
   import('./yarns.js').then(({ findYarn, BRANDS, printsOf }) => {
@@ -482,10 +485,11 @@ function yarnPicker(form, { colors, shade, hue } = {}) {
     const show = () => {
       const at = $('.makers', box)?.scrollLeft || 0;
       if (old && !name.dataset.touched) return; if (name.value === done && done) return;
-      list = findYarn(name.value, [...db.yarn, ...Object.values(db.codes)].map(pickKeys), brand, db.recent); box.hidden = !list.length && !brand; box.className = 'found';
-      box.innerHTML = `<div class="makers">${['', ...BRANDS].map((b) => `<button type="button" class="chip ${b === brand ? 'on' : ''}" data-maker="${b}">${b.replace(/ (Garn|Yarns)$/, '') || 'All'}</button>`).join('')}</div>` + (list.length ? '' : '<p class="muted">No yarn with that name here.</p>') + list.map((y, i) => `<button type="button" data-y="${i}"><b>${esc(y.name)}</b><span>${esc([y.brand, y.fiber, y.meters && `${fmt(y.meters)}\u00a0m`].filter(Boolean).join(' · '))}${y.own ? ' · your own' : ''}${!name.value && !i && db.recent?.[0] === `${y.brand || ''}|${y.name}` ? ' · last one' : ''}</span></button>`).join(''); box.scrollTop = 0; $('.makers', box).scrollLeft = at;
+      list = findYarn(name.value, [...db.yarn, ...Object.values(db.codes)].map(pickKeys), brand, db.recent); const words = low(name.value).split(/\s+/).filter(Boolean), mine = mineOf((y) => (!brand || y.brand === brand) && words.every((w) => low([y.brand, y.name, y.hue, y.shade].join(' ')).includes(w)));
+      box.hidden = !list.length && !brand && !mine.length; box.className = 'found';
+      box.innerHTML = `<div class="makers">${['', ...BRANDS].map((b) => `<button type="button" class="chip ${b === brand ? 'on' : ''}" data-maker="${b}">${b.replace(/ (Garn|Yarns)$/, '') || 'All'}</button>`).join('')}</div>` + (mine.length ? `<h3>From your stash</h3>${mineRows(mine)}${list.length ? '<h3>All yarn</h3>' : ''}` : '') + (list.length || mine.length ? '' : '<p class="muted">No yarn with that name here.</p>') + list.map((y, i) => `<button type="button" data-y="${i}"><b>${esc(y.name)}</b><span>${esc([y.brand, y.fiber, y.meters && `${fmt(y.meters)}\u00a0m`].filter(Boolean).join(' · '))}${y.own ? ' · your own' : ''}${!name.value && !i && db.recent?.[0] === `${y.brand || ''}|${y.name}` ? ' · last one' : ''}</span></button>`).join(''); box.scrollTop = 0; $('.makers', box).scrollLeft = at;
     };
-    name.addEventListener('focus', show); name.addEventListener('input', () => { done = ''; show(); });
+    name.addEventListener('focus', show); name.addEventListener('input', () => { done = ''; fromStash?.(null); show(); });
     name.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !box.hidden) { box.hidden = true; e.stopPropagation(); } });
     let down = false; // closing the list in the middle of a press would move the button away from the finger
     const close = () => { const at = document.activeElement; if (box.className === 'found' && at !== name && form.contains(at) && !box.contains(at)) box.hidden = true; };
@@ -493,13 +497,20 @@ function yarnPicker(form, { colors, shade, hue } = {}) {
     form.addEventListener('focusin', () => { if (!down) close(); });
     box.onclick = (e) => {
       const m = e.target.closest('[data-maker]'); if (m) { brand = m.dataset.maker; show(); $('.chip.on', box).focus({ preventScroll: true }); return; }
-      const y = list[e.target.closest('[data-y]')?.dataset.y]; if (!y) return; recall(y); save();
+      const own = db.yarn.find((q) => q.id === e.target.closest('[data-mine]')?.dataset.mine);
+      if (own) {
+        for (const k of ['name', 'meters', 'grams', 'fiber', 'color']) if (form.elements[k] && own[k]) { form.elements[k].value = own[k]; form.elements[k].classList.toggle('filled', k !== 'color'); }
+        setPrint(form, own.colors || ''); for (const k of ['shade', 'hue']) form.elements[k].value = own[k] || '';
+        done = name.value; name.blur(); pickColor(false); box.className = 'found picked'; box.hidden = false; box.innerHTML = `<p role="status">${esc(hued(own))} from your stash. Now add how much you used.</p>`; fromStash(own); return;
+      }
+      const y = list[e.target.closest('[data-y]')?.dataset.y]; if (!y) return; recall(y); save(); fromStash?.(null);
       for (const k of CODE_KEYS) { const i = form.elements[k]; if (k === 'care' || k === 'shade' || k === 'hue' || k === 'colors' || !i) continue; i.value = k === 'gauge' ? stitches(y[k]) : y[k] || (k === 'weight' ? i.value : ''); i.classList.toggle('filled', !!y[k]); i.dataset.filled = 1; delete i.dataset.touched; }
       setPrint(form, '');
       const cares = !!form.elements.care_wash, c = cares && (y.care || careForFiber(y.fiber)); if (cares) for (const k in CARE) form.elements['care_' + k].value = ''; if (c) { putCare(form, c); if (!c.guess) $('[data-care-note]', form).textContent = 'From the maker. Check your label.'; }
       done = name.value; name.blur(); box.className = 'found picked'; box.innerHTML = `<p role="status">${esc([y.brand, y.name].filter(Boolean).join(' '))} is filled in. ${!form.elements.gauge ? 'Now add how much you used, and choose the color.' : y.gauge && y.needles || y.own ? 'Now choose the color.' : `Look at your label for the ${y.needles ? 'gauge' : 'needles and gauge'}, and choose the color.`}</p>`; pickColor();
+      const same = mineOf((q) => low(q.name) === low(y.name) && (!q.brand || low(q.brand) === low(y.brand))); if (same.length) box.innerHTML += `<h3>In your stash</h3>${mineRows(same)}`;
     };
-    if (document.activeElement === name) show();
+    if (document.activeElement === name || (fromStash && !old && db.yarn.length)) show();
   });
 }
 function alreadyHave(y, code, rest) {
@@ -680,10 +691,11 @@ function addFinished() {
     },
   });
 }
-// Yarn that went into something you made before, and that never was in the stash. It goes straight to the yarn shop.
+// Yarn that went into something you made before. It can be one from the stash, which only changes if you ask for it. It goes straight to the yarn shop.
+const unlink = (u) => { const y = u?.off && db.yarn.find((q) => q.id === u.y); if (y) y.skeins = fine((Number(y.skeins) || 0) + u.off); }; // what it took from the stash goes back
 function pastYarn(p, u) {
   formSheet({
-    title: u ? u.name : 'Which yarn did you use?', value: u && { ...u, n: whole(u, u.n) || (u.grams > 0 ? '' : u.n), g: u.grams > 0 && Math.round(bit(u, u.n) * u.grams * 10) / 10 || '' }, intro: '<p class="muted">Your stash stays as it is.</p>',
+    title: u ? u.name : 'Which yarn did you use?', value: u && { ...u, n: whole(u, u.n) || (u.grams > 0 ? '' : u.n), g: u.grams > 0 && Math.round(bit(u, u.n) * u.grams * 10) / 10 || '' }, intro: '<p class="muted">Choose from your stash, or search for any other yarn.</p>',
     fields: [
       { key: 'name', label: 'Name', ph: 'Search or type, for example Air', req: true },
       { key: 'n', label: 'Skeins used', type: 'number', half: true }, { key: 'g', label: '+ grams', type: 'number', ph: '0', half: true },
@@ -691,16 +703,20 @@ function pastYarn(p, u) {
       { key: 'meters', label: 'Meters per skein', type: 'number', half: true }, { key: 'fiber', label: 'Fiber', ph: '100% wool', half: true },
     ],
     mount: (el) => {
-      const form = $('form', el), f = form.elements; if (u) form.dataset.old = 1; form.addEventListener('input', (e) => { e.target.dataset.touched = 1; e.target.classList.remove('filled'); }); yarnPicker(form, u);
+      const form = $('form', el), f = form.elements; if (u) form.dataset.old = 1; form.addEventListener('input', (e) => { e.target.dataset.touched = 1; e.target.classList.remove('filled'); }); let own = u?.y && db.yarn.find((y) => y.id === u.y);
+      f.n.closest('.two').insertAdjacentHTML('afterend', '<label class="tick" id="off"><input type="checkbox" name="off" value="1"><span></span></label><input type="hidden" name="y">');
+      const link = (y) => { own = y; f.y.value = y ? y.id : ''; const have = y ? fine((Number(y.skeins) || 0) + (u?.y === y.id ? u.off || 0 : 0)) : 0; $('#off', el).hidden = !(have > 0); if (!(have > 0)) f.off.checked = false; else $('#off span', el).textContent = `Take it off my stash too (${amount('yarn', y, have)} there)`; };
+      link(own || null); f.off.checked = !!u?.off; yarnPicker(form, u, link);
       const stop = (e, text, k) => { e.preventDefault(); e.stopPropagation(); toast(text); f[k].focus(); };
       el.addEventListener('submit', (e) => { if (!(Number(f.n.value) + Number(f.g.value) > 0)) stop(e, 'Write how much you used', 'n'); else if (f.g.value > 0 && !(Number(f.grams.value) > 0)) stop(e, 'Write what one full skein weighs', 'grams'); }, true);
     },
     onSave: (o) => {
-      o.n = fine(o.n + (o.g ? o.g / o.grams : 0)); delete o.g; if (u) delete u.unit; o.taken = o.n; o.care = careForFiber(o.fiber || o.name) || undefined;
+      o.n = fine(o.n + (o.g ? o.g / o.grams : 0)); delete o.g; if (u) delete u.unit; o.taken = o.n;
+      unlink(u); const y = db.yarn.find((q) => q.id === o.y), off = y && o.off ? Math.min(o.n, Number(y.skeins) || 0) : 0; if (y) y.skeins = fine(y.skeins - off); o.off = off; o.care = y?.care || careForFiber(o.fiber || o.name) || undefined;
       if (u) { Object.assign(u, o); toast('Saved'); return; }
       const x = { t: 'yarn', id: uid(), past: true, ...o }; p.uses.push(x); openShop([x]);
     },
-    onDelete: u && (() => { p.uses = p.uses.filter((x) => x !== u); toast('Removed from the project and the yarn shop'); }),
+    onDelete: u && (() => { unlink(u); p.uses = p.uses.filter((x) => x !== u); toast('Removed from the project and the yarn shop'); }),
   });
 }
 function editCounter(p, c) {
