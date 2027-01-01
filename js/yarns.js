@@ -189,6 +189,18 @@ const MAKERS = {
     ['Soft Merino', 'Worsted', '100% merino wool, superwash', 50, 105, '3.5-4', 20, ''],
     ['Stay', 'DK', '40% alpaca, 40% merino wool, 20% nylon', 50, 137, 3.5, 22, ''],
   ],
+  'Woolevo': [
+    ['Alpaca Air', 'Aran', '41% alpaca, 31% merino wool, 28% nylon', 50, 150, 5, 17, ''],
+    ['Baby Cotton Merino', 'Fingering', '50% wool, 50% cotton', 50, 175, '2.5-3', '24-28', ''],
+    ['Baby Merino', 'Fingering', '75% merino wool, 25% polyamide', 50, 175, '2.5-3', '26-28', ''],
+    ['Cotton', 'Aran', '100% cotton', 50, 75, 5, 17, ''],
+    ['Cotton Merino', 'DK', '52% merino wool, superwash, 48% cotton', 50, 115, 4, 21, ''],
+    ['Daily Wool', 'Bulky', '100% wool', 50, 70, '5.5-6', 14, ''],
+    ['Kid Mohair', 'Lace', '80% mohair, 20% nylon', '', 215, 3, 24, ''],
+    ['Soft Merino', 'DK', '75% merino wool, 25% polyamide', 50, 105, '3.5-4', '21-22', ''],
+    ['Wool', 'DK', '100% wool, superwash', 50, 100, 4, 21, ''],
+    ['Wool Light', 'Fingering', '100% wool, superwash', 50, 175, '2.5-3', '24-28', ''],
+  ],
   'Cascade Yarns': [
     ['128 Superwash', 'Bulky', '100% wool, superwash', 100, 117, '6', 14, ''],
     ['220', 'Worsted', '100% Peruvian highland wool', 100, 200, '4.5-5', 19, 'hand flat'],
@@ -209,10 +221,12 @@ export const YARNS = Object.entries(MAKERS).flatMap(([brand, list]) => list.map(
 export const printsOf = (brand, name) => PRINTS.filter(([b, n]) => plain(n) === plain(name) && (!brand || plain(b) === plain(brand))).map(([, , no, title, colors]) => ({ shade: `${no} ${title}`, colors: colors.replaceAll(' ', ',') }));
 const plain = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/[^a-z0-9]+/g, ' ').trim();
 const key = (y) => plain(y.brand) + '|' + plain(y.name);
+// recent: yarns chosen before as 'maker|name', newest first. They come first in the list.
 // Every word typed must start a word in the maker or the name. Names that start with it come first. Your own yarns count too.
-export function findYarn(text, own = [], brand = '') {
+export function findYarn(text, own = [], brand = '', recent = []) {
+  const last = (y) => { const i = recent.findIndex((k) => k === `${y.brand || ''}|${y.name}`); return i < 0 ? 99 : i; };
   const q = plain(text), words = q.split(' ').filter(Boolean), have = new Set(YARNS.map(key)), all = [...YARNS];
   for (const y of own) if (y.name && !have.has(key(y))) { have.add(key(y)); all.push({ ...y, own: true }); }
   const hit = (y) => { const t = ' ' + plain(y.brand) + ' ' + plain(y.name) + printsOf(y.brand, y.name).map((p) => ' ' + plain(p.shade)).join(''); return words.every((w) => t.includes(' ' + w)); };
-  return all.filter((y) => (!brand || y.brand === brand) && hit(y)).sort((a, b) => plain(b.name).startsWith(q) - plain(a.name).startsWith(q) || /^\d/.test(a.name) - /^\d/.test(b.name) || a.name.localeCompare(b.name));
+  return all.filter((y) => (!brand || y.brand === brand) && hit(y)).sort((a, b) => plain(b.name).startsWith(q) - plain(a.name).startsWith(q) || last(a) - last(b) || /^\d/.test(a.name) - /^\d/.test(b.name) || a.name.localeCompare(b.name));
 }

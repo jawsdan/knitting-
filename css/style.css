@@ -464,3 +464,4 @@ body:has(.till.inline) #toast { bottom: calc(var(--nav-h) + var(--safe-b) + 76px
 .goals .got { background: var(--moss); border: 1.5px solid var(--moss); color: var(--on); } .goals svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 360px) { .stats { gap: 6px; grid-auto-columns: auto; } .stats div, .stats button { padding: 12px; min-width: 0; } .stats b { font-size: 23px; } }
 .pen { flex: none; } .pen svg { display: block; width: 20px; height: 20px; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.left-r .unit i { flex-basis: 100%; height: 0; } .two[hidden] { display: none; }
