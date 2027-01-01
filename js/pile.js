@@ -39,9 +39,15 @@ export const COLORS = ['White', 'Beige', 'Yellow', 'Orange', 'Red', 'Pink', 'Pur
 export function colorOf(hex) {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(safe(hex).slice(i, i + 2), 16) / 255), hi = Math.max(r, g, b), lo = Math.min(r, g, b), d = hi - lo, l = (hi + lo) / 2, s = hi ? d / hi : 0;
   const h = d ? (hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 : 0, warm = h >= 15 && h < 70;
-  if (hi < 0.2) return 'Black'; if (l > 0.88 && s < 0.14) return 'White'; if (s < 0.13) return 'Gray';
+  if (hi < 0.2) return 'Black'; if (l > 0.88 && s < (h >= 20 && h < 70 ? 0.14 : 0.055)) return 'White'; if (s < (l > 0.82 ? 0.055 : 0.13)) return 'Gray'; // cream is white, but pale lilac is purple
   if (warm && s < 0.48 && l > 0.6) return 'Beige'; if (h >= 10 && h < 50 && (hi < 0.62 || (s < 0.6 && l < 0.61))) return 'Brown';
   if (h < 12 || h >= 345) return l > 0.68 ? 'Pink' : 'Red'; if (h < 42) return 'Orange'; if (h < 68) return 'Yellow'; if (h < 158) return 'Green'; if (h < 196) return 'Turquoise'; if (h < 250) return 'Blue'; if (h < 300) return 'Purple'; return 'Pink';
+}
+// Different colors never share a room on the shelf: light and dark blue get one each. Nearly the same, like two scans of one yarn, stay together.
+function rooms(l) {
+  const rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), out = [];
+  for (const b of l) { const q = rgb(b.c), key = b.l?.join(), same = out.find((g) => g.key === key && Math.hypot(...g.q.map((v, i) => v - q[i])) < 30); if (same) same.l.push(b); else out.push({ q, key, l: [b] }); }
+  return out.sort((a, b) => b.q[0] + b.q[1] + b.q[2] - a.q[0] - a.q[1] - a.q[2]).map((g) => g.l.sort((a, b) => (b.s === 1) - (a.s === 1)));
 }
 
 const CW = 110, CH = 106; // one shelf
@@ -54,7 +60,7 @@ export function shop(list, fresh = 0) {
   list.forEach((u, at) => { const kind = kindOf(u), key = shelfOf(u), c = safe(u.color), l = several(u); if (!all.has(kind)) all.set(kind, new Map()); const m = all.get(kind); if (!m.has(key)) m.set(key, []);
     for (let n = u.n; n > 0.05; n -= 1) { balls++; m.get(key).push({ c, l, s: n >= 0.95 ? 1 : 0.62 + 0.38 * n, fresh: at >= list.length - fresh }); } });
   const cube = (kind, key, group, n) => `<button class="cube" data-shelf="${kind}|${key}" aria-label="${key}, ${n}"><svg viewBox="0 0 ${CW} ${CH}" aria-hidden="true">${group.map((b, i) => { const v = sort(i + n, kind), id = `y${v}${(b.l || [b.c]).map((q) => q.slice(1)).join('')}`, [x, y] = spot(i); art.set(id, [b.c, b.l, v]); return `<use href="#${id}"${b.fresh ? ' class="fresh"' : ''} transform="translate(${x} ${(y + (1 - b.s) * 17.2).toFixed(1)}) scale(${(b.s * 0.724).toFixed(3)})${turn(i, b.l)}"/>`; }).join('')}</svg></button>`;
-  const html = ORDER.filter((k) => all.has(k)).map((kind) => { const m = all.get(kind); let n = 0, total = 0; const cubes = COLORS.filter((k) => m.has(k)).flatMap((key) => { const l = m.get(key).sort((a, b) => (b.s === 1) - (a.s === 1)), out = []; total += l.length; for (let i = 0; i < l.length; i += PER) { out.push(cube(kind, key, l.slice(i, i + PER), l.length)); n++; } return out; });
+  const html = ORDER.filter((k) => all.has(k)).map((kind) => { const m = all.get(kind); let n = 0; const cubes = COLORS.filter((k) => m.has(k)).flatMap((key) => { const out = []; for (const l of rooms(m.get(key))) for (let i = 0; i < l.length; i += PER) { out.push(cube(kind, key, l.slice(i, i + PER), l.length)); n++; } return out; });
     while (n++ % 3) cubes.push('<span class="cube"></span>'); // room for more
     return `<section class="rack"><h3><span>${kind}</span></h3><div>${cubes.join('')}</div></section>`; }).join('');
   return { balls, html: `<svg class="yarns" aria-hidden="true"><defs>${[...art].map(([id, a]) => `<g id="${id}">${ball(...a)}</g>`).join('')}</defs></svg><div class="shop">${html || `<section class="rack"><h3><span>Your first yarn</span></h3><div>${'<span class="cube"></span>'.repeat(6)}</div></section>`}</div>` };
