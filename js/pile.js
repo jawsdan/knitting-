@@ -12,16 +12,17 @@ export const paint = (u) => { const l = several(u || {}); return l ? `${l.photo 
 export const shelfOf = (u) => (several(u) ? 'Multicolor' : colorOf(u.color));
 // The balls are rendered pictures of wound yarn (img/balls). The plain ones hold only light and shadow, and lie over a shape in the
 // color of the yarn, so every color works. Six are smooth, three are fluffy (mohair). Prints have a ball of their own.
-const FLAT = [0.908, 0.915, 0.952, 0.95, 0.942, 0.934, 0.951, 0.924, 0.925], FLUFFY = 'Mohair & alpaca';
-const outline = (v) => `M${Array.from({ length: 44 }, (_, i) => { const a = (i / 44) * 2 * Math.PI, p = (n) => Math.sign(n) * Math.abs(n) ** (2 / 2.35) * 24.6; return `${p(Math.cos(a)).toFixed(1)} ${(p(Math.sin(a)) * FLAT[v]).toFixed(1)}`; }).join('L')}Z`;
+// They all have the same, slightly square shape, so they fill a shelf without gaps.
+const FLUFFY = 'Mohair & alpaca';
+const OUTLINE = `M${Array.from({ length: 44 }, (_, i) => { const a = (i / 44) * 2 * Math.PI, p = (n) => Math.sign(n) * Math.abs(n) ** (2 / 3) * 24.6; return `${p(Math.cos(a)).toFixed(1)} ${(p(Math.sin(a)) * 0.95).toFixed(1)}`; }).join('L')}Z`;
 const picture = (name) => `<image href="img/balls/${name}.webp" x="-26.5" y="-26.5" width="53" height="53"/>`;
 const sort = (i, kind) => (kind === FLUFFY ? 6 + (i % 3) : [0, 3, 1, 5, 2, 4][i % 6]); // neighbors are never the same ball
 function ball(c, l, v) {
   if (l?.photo) return picture(l.photo.match(/([^/]+)\.webp$/)[1]);
   const glow = [1, 3, 5].reduce((n, i) => n + parseInt(c.slice(i, i + 2), 16), 0) / 765, fill = glow < 0.3 ? mix(c, '#8d8078', 0.3 - glow) : c; // black yarn has visible strands too
-  return `<path d="${outline(v)}" fill="${fill}"${v > 5 ? ` stroke="${fill}" stroke-opacity=".35" stroke-width="3"` : ''}/>${picture(v)}`;
+  return `<path d="${OUTLINE}" fill="${fill}"/>${picture(v)}`;
 }
-const tilt = (i, l) => (l?.photo ? [0, -32, 24, -14, 38, 12, -24][i % 7] : ((i * 7) % 17) - 8);
+const turn = (i, l) => (l?.photo && i % 2 ? ' scale(-1 1)' : ''); // a print has one ball, so every other one is mirrored
 
 const KINDS = [ // the first one that fits decides, so a wool and mohair blend is with the fluffy ones
   ['Mohair & alpaca', /mohair|alpa[ck]|angora|cashmere|kashmir|kasjmir|brushed|suri/i], ['Cotton & linen', /cotton|bomull|linen|\blin\b|hemp|hamp|bamboo|bambus|viscose|viskose|tencel|lyocell/i],
@@ -38,7 +39,7 @@ export function colorOf(hex) {
 }
 
 const CW = 110, CH = 106; // one shelf
-const spot = (i) => [20.5 + (i % 3) * 34.5, CH - 16 - Math.floor(i / 3) * 32.5], PER = 9;
+const spot = (i) => [19.1 + (i % 3) * 35.9, CH - 17.8 - Math.floor(i / 3) * 34.3], PER = 9;
 
 // list: [{ color, n, name, fiber, from }], oldest first. What is left over of a skein becomes a smaller ball.
 // fresh: how many entries at the end of the list were just used; their balls are marked so they can fall into place.
@@ -46,8 +47,8 @@ export function shop(list, fresh = 0) {
   const art = new Map(), all = new Map(); let balls = 0;
   list.forEach((u, at) => { const kind = kindOf(u), key = shelfOf(u), c = safe(u.color), l = several(u); if (!all.has(kind)) all.set(kind, new Map()); const m = all.get(kind); if (!m.has(key)) m.set(key, []);
     for (let n = u.n; n > 0.05; n -= 1) { balls++; m.get(key).push({ c, l, s: n >= 0.95 ? 1 : 0.62 + 0.38 * n, fresh: at >= list.length - fresh }); } });
-  const cube = (kind, key, group, n) => `<button class="cube" data-shelf="${kind}|${key}" aria-label="${key}, ${n}"><svg viewBox="0 0 ${CW} ${CH}" aria-hidden="true">${group.map((b, i) => { const v = sort(i + n, kind), id = `y${v}${(b.l || [b.c]).map((q) => q.slice(1)).join('')}`, [x, y] = spot(i); art.set(id, [b.c, b.l, v]); return `<use href="#${id}"${b.fresh ? ' class="fresh"' : ''} transform="translate(${x} ${(y + (1 - b.s) * 15).toFixed(1)}) scale(${(b.s * 0.68).toFixed(3)}) rotate(${tilt(i, b.l)})"/>`; }).join('')}</svg></button>`;
-  const html = ORDER.filter((k) => all.has(k)).map((kind) => { const m = all.get(kind); let n = 0, total = 0; const cubes = COLORS.filter((k) => m.has(k)).flatMap((key) => { const l = m.get(key), out = []; total += l.length; for (let i = 0; i < l.length; i += PER) { out.push(cube(kind, key, l.slice(i, i + PER), l.length)); n++; } return out; });
+  const cube = (kind, key, group, n) => `<button class="cube" data-shelf="${kind}|${key}" aria-label="${key}, ${n}"><svg viewBox="0 0 ${CW} ${CH}" aria-hidden="true">${group.map((b, i) => { const v = sort(i + n, kind), id = `y${v}${(b.l || [b.c]).map((q) => q.slice(1)).join('')}`, [x, y] = spot(i); art.set(id, [b.c, b.l, v]); return `<use href="#${id}"${b.fresh ? ' class="fresh"' : ''} transform="translate(${x} ${(y + (1 - b.s) * 17.2).toFixed(1)}) scale(${(b.s * 0.724).toFixed(3)})${turn(i, b.l)}"/>`; }).join('')}</svg></button>`;
+  const html = ORDER.filter((k) => all.has(k)).map((kind) => { const m = all.get(kind); let n = 0, total = 0; const cubes = COLORS.filter((k) => m.has(k)).flatMap((key) => { const l = m.get(key).sort((a, b) => (b.s === 1) - (a.s === 1)), out = []; total += l.length; for (let i = 0; i < l.length; i += PER) { out.push(cube(kind, key, l.slice(i, i + PER), l.length)); n++; } return out; });
     while (n++ % 3) cubes.push('<span class="cube"></span>'); // room for more
     return `<section class="rack"><h3><span>${kind}</span></h3><div>${cubes.join('')}</div></section>`; }).join('');
   return { balls, html: `<svg class="yarns" aria-hidden="true"><defs>${[...art].map(([id, a]) => `<g id="${id}">${ball(...a)}</g>`).join('')}</defs></svg><div class="shop">${html || `<section class="rack"><h3><span>Your first yarn</span></h3><div>${'<span class="cube"></span>'.repeat(6)}</div></section>`}</div>` };
@@ -56,7 +57,7 @@ export function shop(list, fresh = 0) {
 // The newest balls on one plank, for the start page.
 export function plank(list, most = 9) {
   const last = []; for (let i = list.length - 1; i >= 0 && last.length < most; i--) for (let n = list[i].n; n > 0.05 && last.length < most; n -= 1) last.unshift([safe(list[i].color), n >= 0.95 ? 1 : 0.62 + 0.38 * n, several(list[i]), kindOf(list[i])]);
-  return `<svg class="plank" viewBox="0 0 340 50" role="img" aria-label="Your newest balls of yarn">${last.map(([c, s, l, kind], i) => `<g transform="translate(${20 + i * 37.5} ${(41 - 17 * s).toFixed(1)}) scale(${(0.74 * s).toFixed(3)}) rotate(${tilt(i, l)})">${ball(c, l, sort(i, kind))}</g>`).join('')}<rect y="41" width="340" height="9" rx="2" fill="#c99a62"/><path d="M0 42h340" stroke="#e5bf8c" stroke-width="2"/></svg>`;
+  return `<svg class="plank" viewBox="0 0 340 50" role="img" aria-label="Your newest balls of yarn">${last.map(([c, s, l, kind], i) => `<g transform="translate(${20 + i * 37.5} ${(41 - 17.6 * s).toFixed(1)}) scale(${(0.74 * s).toFixed(3)})${turn(i, l)}">${ball(c, l, sort(i, kind))}</g>`).join('')}<rect y="41" width="340" height="9" rx="2" fill="#c99a62"/><path d="M0 42h340" stroke="#e5bf8c" stroke-width="2"/></svg>`;
 }
 
 // Lets the new balls fall from the top of the screen and float into their shelves. each(n) is called as they land.
