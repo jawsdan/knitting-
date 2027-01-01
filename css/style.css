@@ -312,6 +312,7 @@ h3 { font-size: 17px; }
 
 /* ---------- project page, pattern page and guide ---------- */
 .scroller.flush { margin: -4px -16px; }
+.item .txt b.whole { white-space: normal; }
 .by-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .grid3 button { aspect-ratio: 1; border-radius: 14px; background: var(--sand) center / cover; }
