@@ -25,8 +25,8 @@ const KINDS = [ // the first one that fits decides, so a wool and mohair blend i
   ['Mohair & alpaca', /mohair|alpa[ck]|angora|cashmere|kashmir|kasjmir|brushed|suri/i], ['Cotton & linen', /cotton|bomull|linen|\blin\b|hemp|hamp|bamboo|bambus|viscose|viskose|tencel|lyocell/i],
   ['Silk', /silk|silke/i], ['Wool', /wool|\bull\b|ull\b|merino|lamb|highland|shetland|yak/i], ['Acrylic & blends', /acryl|akryl|polyester|polyamid|nylon|elastan/i]];
 export const kindOf = (u) => (KINDS.find(([, re]) => re.test(u.fiber || '')) || KINDS.find(([, re]) => re.test(u.name || '')) || ['Other yarn'])[0];
-const ORDER = ['Wool', 'Mohair & alpaca', 'Cotton & linen', 'Silk', 'Acrylic & blends', 'Other yarn'];
-const COLORS = ['White', 'Beige', 'Yellow', 'Orange', 'Red', 'Pink', 'Purple', 'Blue', 'Turquoise', 'Green', 'Brown', 'Gray', 'Black', 'Multicolor'];
+export const ORDER = ['Wool', 'Mohair & alpaca', 'Cotton & linen', 'Silk', 'Acrylic & blends', 'Other yarn'];
+export const COLORS = ['White', 'Beige', 'Yellow', 'Orange', 'Red', 'Pink', 'Purple', 'Blue', 'Turquoise', 'Green', 'Brown', 'Gray', 'Black', 'Multicolor'];
 export function colorOf(hex) {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(safe(hex).slice(i, i + 2), 16) / 255), hi = Math.max(r, g, b), lo = Math.min(r, g, b), d = hi - lo, l = (hi + lo) / 2, s = hi ? d / hi : 0;
   const h = d ? (hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 : 0, warm = h >= 15 && h < 70;

@@ -1,5 +1,5 @@
 // Knit Nook: tabs, storage and screens. The color studio loads on demand.
-import { shop, plank, drop, kindOf, shelfOf, paint, GOALS } from './pile.js';
+import { shop, plank, drop, kindOf, shelfOf, paint, ORDER, COLORS, GOALS } from './pile.js';
 import { FEELS } from './feel.js';
 import { trace, same } from './stripes.js';
 import { THEMES, setTheme } from './themes.js';
@@ -148,10 +148,23 @@ const sorted = (list, key = 'name') => {
   const l = list.filter((x) => !q || ['name', 'designer', 'brand', 'yarn', 'notes', 'kind', 'craft', 'weight', 'size', 'fiber', 'shade', 'barcode'].some((k) => typeof x[k] === 'string' && x[k].toLowerCase().includes(q)));
   return ui.sort === 'az' ? l.sort((a, b) => (a[key] || '').localeCompare(b[key] || '')) : l.sort((a, b) => (b.at || 0) - (a.at || 0));
 };
+// The yarn stash under headings: [heading, yarns]. Type and color are the same as in the yarn shop.
+const LOTS = [[10, '10 skeins or more'], [5, '5 to 9 skeins'], [2, '2 to 4 skeins'], [1, '1 skein'], [0, 'Less than 1 skein']];
+function stashGroups(list, by) {
+  const n = (x) => Number(x.skeins) || 0, put = (names, of) => names.map((g) => [g, list.filter((x) => of(x) === g)]).filter(([, l]) => l.length);
+  if (by === 'type') return put(ORDER, kindOf).map(([g, l]) => [g, l.sort((a, b) => COLORS.indexOf(shelfOf(a)) - COLORS.indexOf(shelfOf(b)))]);
+  if (by === 'color') return put(COLORS, shelfOf);
+  if (by !== 'amount') return [['', list]];
+  list.sort((a, b) => (ui.few ? n(a) - n(b) : n(b) - n(a)));
+  const l = put(LOTS.map(([, t]) => t), (x) => LOTS.find(([least]) => n(x) >= least)[1]); return ui.few ? l.reverse() : l;
+}
+const skeinSum = (l) => { const n = round(l.reduce((s, x) => s + Number(x.skeins), 0)); return `${fmt(n)} ${META.yarn.unit({}, n)}`; };
 function bindSearch() {
   const q = $('#q');
   q?.addEventListener('input', () => { ui.q = q.value; const pos = q.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); });
-  $('#sort')?.addEventListener('click', () => { ui.sort = ui.sort === 'new' ? 'az' : 'new'; toast(ui.sort === 'new' ? 'Newest first' : 'A to Z'); render(); });
+  $('#sort')?.addEventListener('click', () => {
+    if (tab === 'stash' && ui.stash === 'yarn' && db.stashBy === 'amount') { ui.few = !ui.few; toast(ui.few ? 'Least first' : 'Most first'); render(); return; }
+    ui.sort = ui.sort === 'new' ? 'az' : 'new'; toast(ui.sort === 'new' ? 'Newest first' : 'A to Z'); render(); });
 }
 const chips = (opts, cur, attr) => `<div class="scroller flush">${opts.map(([k, l]) => `<button class="chip ${k === cur ? 'on' : ''}" data-${attr}="${k}">${esc(l)}</button>`).join('')}</div>`;
 
@@ -1044,7 +1057,7 @@ const screens = {
   },
 
   stash() {
-    const k = ui.stash, M = META[k], list = sorted(db[k]);
+    const k = ui.stash, M = META[k], list = sorted(db[k]), by = db.stashBy || '';
     const row = (x) => `<button class="card item" data-id="${x.id}"><span class="dot" style="background:${esc(paint(x))}"></span><span class="txt"><b>${esc(x.name)}</b><span>${esc((k === 'yarn' ? [x.brand, x.weight, x.meters ? `${x.meters} m` : '', x.care?.wash === 'hand' ? 'hand wash' : ''] : [x.kind, x.size]).filter(Boolean).join(' · '))}</span></span>${M.amount ? `<span class="pill ${x[M.amount] > 0 ? 'idle' : 'wip'}">${x[M.amount] > 0 ? esc(amount(k, x)) : 'Used up'}</span>` : ''}</button>`, left = list.filter((x) => !M.amount || x[M.amount] > 0), gone = list.filter((x) => !left.includes(x));
     const skeins = db.yarn.reduce((s, y) => s + (Number(y.skeins) || 0), 0), meters = db.yarn.reduce((s, y) => s + (y.skeins * y.meters || 0), 0);
     view.innerHTML = `<div class="page">
@@ -1052,10 +1065,12 @@ const screens = {
       <div class="seg wide">${[['yarn', 'Yarn'], ['mats', 'Fabric'], ['tools', 'Tools']].map(([s, l]) => `<button data-s="${s}" class="${s === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${k === 'yarn' ? `<div class="stats"><div><b>${fmt(skeins)}</b><span>skeins</span></div><div><b>${fmt(Math.round(meters))}</b><span>meters</span></div><button id="pile"><b>${fmt(usedSum(usedYarn()))}</b><span>used ›</span></button></div>` : ''}
       ${searchBar('Search your stash')}
-      ${list.length ? (k === 'tools' ? toolCase(list) : `${left.length ? `<div class="list">${left.map(row).join('')}</div>` : ''}${gone.length ? `<div class="shelf"><h2>Used up</h2><span>${gone.length}</span></div><div class="list gone">${gone.map(row).join('')}</div>` : ''}`)
+      ${k === 'yarn' && db.yarn.length > 1 ? chips([['', ui.sort === 'az' ? 'A to Z' : 'Newest'], ['type', 'Type'], ['color', 'Color'], ['amount', 'Amount']], by, 'by') : ''}
+      ${list.length ? (k === 'tools' ? toolCase(list) : `${(k === 'yarn' ? stashGroups(left, by) : [['', left]]).filter(([, l]) => l.length).map(([g, l]) => `${g ? `<div class="shelf"><h2>${esc(g)}</h2><span>${by === 'amount' ? l.length : skeinSum(l)}</span></div>` : ''}<div class="list">${l.map(row).join('')}</div>`).join('')}${gone.length ? `<div class="shelf"><h2>Used up</h2><span>${gone.length}</span></div><div class="list gone">${gone.map(row).join('')}</div>` : ''}`)
         : `<div class="dashed"><h2>${ui.q ? 'Nothing matches' : 'Nothing here yet'}</h2><button class="btn" id="add2">Add ${M.one}</button></div>`}
     </div>`;
     if ($('#pile')) $('#pile').onclick = toShop; $('#add').onclick = () => editStash(k); if ($('#add2')) $('#add2').onclick = () => editStash(k);
+    $$('[data-by]').forEach((b) => (b.onclick = () => { db.stashBy = b.dataset.by; save(); render(); }));
     $$('[data-s]').forEach((b) => (b.onclick = () => { ui.stash = b.dataset.s; ui.q = ''; render(); }));
     $$('[data-id]').forEach((b) => (b.onclick = () => editStash(k, db[k].find((y) => y.id === b.dataset.id))));
     bindSearch();
