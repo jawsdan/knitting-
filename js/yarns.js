@@ -218,13 +218,14 @@ export const YARNS = Object.entries(MAKERS).flatMap(([brand, list]) => list.map(
   y.care = {}; for (const w of care.split(' ')) for (const k of ['wash', 'dry']) if (CARE[k][1].some(([id]) => id === w)) y.care[k] = w;
   return y;
 }));
-for (const [brand, of, shade, name, colors] of PRINTS) { const at = YARNS.findIndex((y) => y.brand === brand && y.name === of), c = colors.split(' '); YARNS.push({ ...structuredClone(YARNS[at]), name: `${of} ${name}`, shade, color: c[0], colors: c.join() }); }
+// The printed colors of a yarn: { shade: '136 Hagefest', colors }. Empty for most yarns.
+export const printsOf = (brand, name) => PRINTS.filter(([b, n]) => plain(n) === plain(name) && (!brand || plain(b) === plain(brand))).map(([, , no, title, colors]) => ({ shade: `${no} ${title}`, colors: colors.replaceAll(' ', ',') }));
 const plain = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/[^a-z0-9]+/g, ' ').trim();
 const key = (y) => plain(y.brand) + '|' + plain(y.name);
 // Every word typed must start a word in the maker or the name. Names that start with it come first. Your own yarns count too.
 export function findYarn(text, own = [], brand = '') {
   const q = plain(text), words = q.split(' ').filter(Boolean), have = new Set(YARNS.map(key)), all = [...YARNS];
   for (const y of own) if (y.name && !have.has(key(y))) { have.add(key(y)); all.push({ ...y, own: true }); }
-  const hit = (y) => { const t = ' ' + plain(y.brand) + ' ' + plain(y.name) + (y.colors ? ` ${y.shade || ''} print` : ''); return words.every((w) => t.includes(' ' + w)); };
+  const hit = (y) => { const t = ' ' + plain(y.brand) + ' ' + plain(y.name) + printsOf(y.brand, y.name).map((p) => ' ' + plain(p.shade)).join(''); return words.every((w) => t.includes(' ' + w)); };
   return all.filter((y) => (!brand || y.brand === brand) && hit(y)).sort((a, b) => plain(b.name).startsWith(q) - plain(a.name).startsWith(q) || /^\d/.test(a.name) - /^\d/.test(b.name) || a.name.localeCompare(b.name));
 }
