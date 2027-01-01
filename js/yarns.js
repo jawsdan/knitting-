@@ -178,6 +178,16 @@ const MAKERS = {
     ['Ultimate Sock', 'Fingering', '75% merino wool, 25% nylon, superwash', 100, 384, '2.25-3.25', 28, ''],
     ['Worsted', 'Aran', '100% merino wool', 100, 192, '4.5-5.5', 18, 'hand flat'],
   ],
+  'Merinor': [
+    ['Alpaca Dream', 'Aran', '60% alpaca, 29% nylon, 11% merino wool', 50, 150, '6-7', '', ''],
+    ['Baby Merino', 'Fingering', '100% merino wool, superwash', 50, 170, '2.5-3', 26, ''],
+    ['Merino Print', 'Fingering', '100% merino wool, superwash', 50, 200, '2.5-3', 26, ''],
+    ['Mohair', 'Bulky', '58% mohair, 37% wool, 5% polyamide', 50, 90, '7-9', 12, ''],
+    ['Pure Merino', 'DK', '100% merino wool, superwash', 50, 105, 3.5, 22, ''],
+    ['Pure Merino Light', 'Fingering', '100% merino wool, superwash', 50, 175, 3, 28, ''],
+    ['Soft Merino', 'Worsted', '100% merino wool, superwash', 50, 105, '3.5-4', 20, ''],
+    ['Stay', 'DK', '40% alpaca, 40% merino wool, 20% nylon', 50, 137, 3.5, 22, ''],
+  ],
   'Cascade Yarns': [
     ['128 Superwash', 'Bulky', '100% wool, superwash', 100, 117, '6', 14, ''],
     ['220', 'Worsted', '100% Peruvian highland wool', 100, 200, '4.5-5', 19, 'hand flat'],

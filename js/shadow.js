@@ -24,6 +24,11 @@ function solve(P, yarns, rest = REST) {
   for (let c = 0; c < C; c++) if (on[c]) { let e = D[c * LEV + S[c]]; for (const q of [c % cw < cw - 1 ? c + 1 : -1, c + cw < C ? c + cw : -1]) if (q >= 0 && on[q]) e += Math.min(JUMP, SMOOTH * Math.abs(S[c] - S[q])); E += e; }
   return { S, E, on };
 }
+// Carries the light on to cells where it could not be read, such as the fluffy rim.
+function spread({ S, on }, cw, ch) {
+  const L = Float32Array.from(S), o = on.slice(); for (let it = 0; it < 4; it++) { const was = o.slice(); for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const c = y * cw + x; if (was[c]) continue; let s = 0, n = 0; for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) { const X = x + u, Y = y + v; if (X >= 0 && Y >= 0 && X < cw && Y < ch && was[Y * cw + X]) { s += L[Y * cw + X]; n++; } } if (n) { L[c] = s / n; o[c] = 1; } } }
+  return { S: L, on: o };
+}
 // The yarns again, with the light taken away.
 function refit(P, yarns, S) {
   const K = yarns.length, s = yarns.map(() => [0, 0, 0, 0]), T = Array.from(light, (v) => yarns.map((y) => feat(y[0] * v, y[1] * v, y[2] * v)));
@@ -75,7 +80,7 @@ export function unshade(px, f, lab, cents, W, H, inside) {
   if (!gone.length) { const n = cents.map(() => 0); for (const i of inside) if (lab[i] < n.length) n[lab[i]]++; n.sort((a, b) => b - a); if (n.length > 3 || n[1] < inside.length * 0.04) return ask.length ? { ask } : null; } // with many yarns, or hardly any of the second one, the light could explain anything
   if (!gone.length) { const core = idx.filter((i) => well[i] > 0.995); if (core.length > 300) { P = cells(core); now = solve(P, yarns, 0.06); } }
   for (let it = 0; it < 3; it++) { yarns = refit(P, yarns, now.S); now = solve(P, yarns, gone.length ? REST : 0.06); }
-  const out = label(yarns, now); if (!gone.length) { // where only one yarn is seen, nothing tells its color from the light: a large even area keeps the color it had
+  if (yarns.length === 2) now = { ...now, ...spread(now, cw, ch) }; const out = label(yarns, now); if (!gone.length) { // where only one yarn is seen, nothing tells its color from the light: a large even area keeps the color it had
     const R = Math.max(2, Math.round(Math.max(W, H) / 55)), flip = Float32Array.from(out, (l, i) => (l !== lab[i] ? 1 : 0)), dense = boxMean(flip, W, H, R), seen = new Uint8Array(out.length), back = new Float32Array(cw * ch);
     for (let s0 = 0; s0 < out.length; s0++) { if (seen[s0] || !flip[s0]) continue; const st = [s0], piece = []; let top = 0; seen[s0] = 1; while (st.length) { const i = st.pop(), x = i % W; piece.push(i); if (dense[i] > top) top = dense[i]; for (const j of [x ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < out.length && flip[j] && !seen[j]) { seen[j] = 1; st.push(j); } }
       if (top > 0.8) for (const i of piece) { out[i] = lab[i]; back[Math.floor(((i / W) | 0) / z) * cw + Math.floor((i % W) / z)]++; } }
@@ -90,9 +95,11 @@ export function crisp(seg) {
   for (let c = 0; c < 3; c++) { const a = new Float32Array(N); for (let i = 0; i < N; i++) a[i] = d[i * 4 + c]; const m = boxMean(a, W, H, br); for (let i = 0; i < N; i++) px[i * 4 + c] = m[i]; }
   const f = features(px, N), T = Array.from({ length: (LEV - 1) * 4 + 1 }, (_, l) => sh.yarns.map((y) => { const v = 2 ** ((l / 4 - ZERO) * STEP); return feat(y[0] * v, y[1] * v, y[2] * v); })), old = seg.labels, out = old.slice(), at = (x, y) => { const c = Math.max(0, Math.min(sh.ch - 1, y)) * sh.cw + Math.max(0, Math.min(sh.cw - 1, x)); return sh.on[c] ? sh.S[c] : -1; };
   const wide = sh.yarns.map((_, k) => boxMean(Float32Array.from(old, (l) => (l === k ? 1 : 0)), W, H, Math.round(Math.max(W, H) / 40))); // a yarn that is nowhere near was not seen there, only its likeness in a shadow
+  const dot = new Uint8Array(N), about = sh.yarns.map((_, k) => boxMean(Float32Array.from(old, (l) => (l === k ? 1 : 0)), W, H, Math.round(Math.max(W, H) / 12)));
   const share = sh.yarns.map((_, k) => boxMean(Float32Array.from(old, (l) => (l === k ? 1 : 0)), W, H, Math.round(z * 1.5)));
   for (let i = 0; i < N; i++) { if (old[i] >= K) continue; const gx = ((i % W) + 0.5) / z - 0.5, gy = (((i / W) | 0) + 0.5) / z - 0.5, x = Math.floor(gx), y = Math.floor(gy), u = gx - x, v = gy - y; let s = 0, w = 0; for (const [dx, dy, q] of [[0, 0, (1 - u) * (1 - v)], [1, 0, u * (1 - v)], [0, 1, (1 - u) * v], [1, 1, u * v]]) { const l = at(x + dx, y + dy); if (l >= 0) { s += l * q; w += q; } } if (!w) continue;
-    const t = T[Math.round((s / w) * 4)]; let b = 0, bd = Infinity; for (let k = 0; k < K; k++) { if (k !== old[i] && wide[k][i] < 0.02) continue; const e = (share[k][i] < 0.2 ? 0.6 : 1) * ((f[i * 3] - t[k][0]) ** 2 + (f[i * 3 + 1] - t[k][1]) ** 2 + (f[i * 3 + 2] - t[k][2]) ** 2); /* lone dots are blurred, so they need not look quite as clear */ if (e < bd) { bd = e; b = k; } } out[i] = b; }
+    const t = T[Math.round((s / w) * 4)], o = t[old[i]], own = (f[i * 3] - o[0]) ** 2 + (f[i * 3 + 1] - o[1]) ** 2 + (f[i * 3 + 2] - o[2]) ** 2; let b = old[i], bd = Infinity; for (let k = 0; k < K; k++) { const e = (share[k][i] < 0.2 ? 0.6 : 1) * ((f[i * 3] - t[k][0]) ** 2 + (f[i * 3 + 1] - t[k][1]) ** 2 + (f[i * 3 + 2] - t[k][2]) ** 2); /* lone dots are blurred, so they need not look quite as clear */ if (k !== old[i] && wide[k][i] < 0.02 && !(about[k][i] > 0.004 && own > 120 && e < own * 0.3)) continue; /* a dot that was missed is plain to see */ if (e < bd) { bd = e; b = k; } } out[i] = b; if (b !== old[i] && wide[b][i] < 0.02) dot[i] = 1; }
+  for (let s = 0; s < N; s++) if (dot[s] === 1) { const st = [s], px = [], k = out[s]; dot[s] = 2; while (st.length) { const i = st.pop(), x = i % W; px.push(i); for (const j of [x ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < N && dot[j] === 1 && out[j] === k) { dot[j] = 2; st.push(j); } } if (px.length > (Math.max(W, H) / 60) ** 2) for (const i of px) out[i] = old[i]; } // larger than a dot: it was light, not yarn
   const seen = new Uint8Array(N), few = Math.max(5, N / 120000); // a gap between two stitches is not a dot
   for (let s = 0; s < N; s++) { if (seen[s] || out[s] >= K) continue; const st = [s], px = [], l = out[s]; let next = 255; seen[s] = 1; while (st.length) { const i = st.pop(), x = i % W; px.push(i); for (const j of [x ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < N) { if (out[j] === l) { if (!seen[j]) { seen[j] = 1; st.push(j); } } else if (out[j] < K) next = out[j]; } } if (px.length < few && next < K) for (const i of px) out[i] = next; }
   seg.labels = out; outline(seg);
@@ -103,6 +110,8 @@ export function crisp(seg) {
 
 // Along the outline a pixel is part yarn, part whatever lies behind. What is nearly all background is taken out of the garment,
 // and the rest gets the yarn from just inside, or pale fluff and trousers would turn up as a rim in the lighter color.
+// How far a color is from a yarn when the light on the yarn may vary.
+const shaded = (c, y, lo = 0.35, hi = 1.15) => { const s = Math.max(lo, Math.min(hi, (c[0] * y[0] + c[1] * y[1] + c[2] * y[2]) / (y[0] ** 2 + y[1] ** 2 + y[2] ** 2 + 1))); return Math.hypot(c[0] - s * y[0], c[1] - s * y[1], c[2] - s * y[2]); };
 function outline(seg) {
   const { labels, alpha } = seg, W = seg.orig.width, H = seg.orig.height, N = W * H, K = seg.means.length, d = seg.orig.data, big = Math.max(W, H), e = Math.round(big / 85), R = Math.round(big / 45);
   const cov = Float32Array.from(alpha, (v) => (v > 127 ? 1 : 0)), full = boxMean(cov, W, H, e), over = (on) => { const w = boxMean(on, W, H, R), m = [0, 1, 2].map((c) => boxMean(on.map((v, i) => v * d[i * 4 + c]), W, H, R)); return { w, m }; };
@@ -110,14 +119,19 @@ function outline(seg) {
   const e2 = Math.round(big / 200), rim = boxMean(cov, W, H, e2), put = [], steps = [e2, e2 * 2, e2 * 4].map((r) => seg.means.map((_, k) => { const m = Float32Array.from(labels, (l, i) => (l === k && rim[i] > 0.995 ? 1 : 0)); return boxMean(boxMean(m, W, H, r), W, H, r); }));
   for (let i = 0; i < N; i++) { if (!alpha[i] || full[i] > 0.995 || labels[i] >= K) continue; let main = 0; for (let l = 1; l < K; l++) if (own[l].w[i] > own[main].w[i]) main = l; let sure = false;
     if (back.w[i] > 0.01 && own[main].w[i] > 0.01) {
-      const b = [0, 1, 2].map((c) => back.m[c][i] / back.w[i]), away = Math.hypot(...b.map((v, c) => d[i * 4 + c] - v)); let far = 0, mine = 0, like = false, len = 0, dot = 0;
-      for (let l = 0; l < K; l++) { if (own[l].w[i] < 0.01 || own[l].w[i] < own[main].w[i] * 0.05) continue; const y = [0, 1, 2].map((c) => own[l].m[c][i] / own[l].w[i]), g = Math.hypot(...y.map((v, c) => v - b[c])); if (g > far) far = g; if (l === labels[i]) mine = g; if (Math.hypot(...y.map((v, c) => v - d[i * 4 + c])) < Math.max(30, away * 0.5)) like = true;
+      const b = [0, 1, 2].map((c) => back.m[c][i] / back.w[i]), away = Math.hypot(...b.map((v, c) => d[i * 4 + c] - v)); let far = 0, close = Infinity, mine = 0, like = false, len = 0, dot = 0; const c0 = [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]];
+      for (let l = 0; l < K; l++) { if (own[l].w[i] < 0.01 || own[l].w[i] < own[main].w[i] * 0.05) continue; const y = [0, 1, 2].map((c) => own[l].m[c][i] / own[l].w[i]), g = Math.hypot(...y.map((v, c) => v - b[c])); if (g > far) far = g; if (g < close) close = g; if (l === main && shaded(b, y) < 22) close = 0; /* what is behind could be the same yarn in shadow */ if (l === labels[i]) mine = g; if (Math.hypot(...y.map((v, c) => v - d[i * 4 + c])) < Math.max(30, away * 0.5)) like = true;
         if (l === main) y.forEach((v, c) => { len += (v - b[c]) ** 2; dot += (v - b[c]) * (d[i * 4 + c] - b[c]); }); }
-      if (!like && len > 2500 && busy[i] / back.w[i] - b[1] ** 2 < 1200) { // a restless background cannot be told from fluff
+      if (!like && seg.means.some((y) => shaded(c0, y, 0.6) < 22 && shaded(b, y) > 45)) like = true; // another yarn of the garment, rare just here
+      if (!like && close > 45 && len > 2500 && busy[i] / back.w[i] - b[1] ** 2 < 1200) { // a restless background cannot be told from fluff
          const t = Math.max(0, Math.min(1, (dot / len - 0.12) / 0.28)); if (t < 1) alpha[i] = Math.min(alpha[i], Math.round(255 * t)); if (alpha[i] < 8) { alpha[i] = 0; put.push(i, 255); continue; } }
       sure = like && mine > far * 0.95; // the yarn that differs most from what is behind cannot be mistaken for a blend
     }
     if (rim[i] > 0.995 || sure) continue;
     for (const s of steps) { let b = 0, all = 0; for (let k = 0; k < K; k++) { all += s[k][i]; if (s[k][i] > s[b][i]) b = k; } if (all > 0.02) { put.push(i, b); break; } } }
   for (let q = 0; q < put.length; q += 2) labels[put[q]] = put[q + 1];
+  // Gaps inside the garment that plainly are one of its yarns. Skin and hair are warmer than that and stay as they are.
+  const mid = seg.means.map((_, k) => { const t = [0, 0, 0, 0]; for (let i = 0; i < N; i += 3) if (labels[i] === k && own[k].w[i] > 0.3) { t[0] += d[i * 4]; t[1] += d[i * 4 + 1]; t[2] += d[i * 4 + 2]; t[3]++; } return t[3] > 50 ? t.slice(0, 3).map((v) => v / t[3]) : seg.means[k]; }), lit = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2], r3 = Math.round(big / 110);
+  for (let go = 0; go < 3; go++) { const there = boxMean(Float32Array.from(alpha, (v, i) => (v > 127 && labels[i] < K ? 1 : 0)), W, H, r3), fill = []; for (let i = 0; i < N; i++) { if ((alpha[i] > 127 && labels[i] < K) || there[i] < 0.62) continue; const c = [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]; if (c[0] > c[1] * 1.17 && c[0] > 45) continue; let b = -1, bd = 1e9; mid.forEach((y, k) => { const g = shaded(c, y, 0.3, 2.2), q = g + 0.25 * Math.abs(lit(c) - lit(y)); if (g < 26 && q < bd) { bd = q; b = k; } }); if (b >= 0) fill.push(i, b); }
+    if (!fill.length) break; for (let q = 0; q < fill.length; q += 2) { labels[fill[q]] = fill[q + 1]; alpha[fill[q]] = 255; } }
 }

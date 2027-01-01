@@ -95,7 +95,11 @@ export function tidy(seg) {
   if (!got || got[1] < all * 0.015 || got[1] < got[0] * 0.22) { Object.assign(seg, keep); seg.relief = seg.hue = null; return false; }
   { // thin rims and specks of other colors belong to the main yarn
     const W = seg.orig.width, H = seg.orig.height, main = biggest(seg), e = Math.round(Math.max(W, H) / 130);
-    for (let k = 0; k < K; k++) { if (k === main) continue; const own = Float32Array.from(seg.labels, (l, i) => (l === k && seg.alpha[i] ? 1 : 0)), core = boxMean(own, W, H, e).map((v) => (v > 0.97 ? 1 : 0)), wide = boxMean(core, W, H, e * 2 + 2); for (let i = 0; i < own.length; i++) if (own[i] && !(wide[i] > 0)) seg.labels[i] = main; } }
+    for (let k = 0; k < K; k++) { if (k === main) continue; const own = Float32Array.from(seg.labels, (l, i) => (l === k && seg.alpha[i] ? 1 : 0)), core = boxMean(own, W, H, e).map((v) => (v > 0.97 ? 1 : 0)), wide = boxMean(core, W, H, e * 2 + 2); for (let i = 0; i < own.length; i++) if (own[i] && !(wide[i] > 0)) seg.labels[i] = main;
+      // loose patches that look more like the main yarn than like the large piece of this one, such as light on the fluff
+      const d = seg.orig.data, lit = (i) => Math.sqrt(0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]), seen = new Uint8Array(W * H), parts = []; for (let s = 0; s < seen.length; s++) if (seg.labels[s] === k && seg.alpha[s] && !seen[s]) { const st = [s], px = []; let sum = 0; seen[s] = 1; while (st.length) { const i = st.pop(), x = i % W; px.push(i); sum += lit(i); for (const j of [x ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < seen.length && !seen[j] && seg.labels[j] === k && seg.alpha[j]) { seen[j] = 1; st.push(j); } } parts.push([px, sum / px.length]); }
+      if (parts.length < 2) continue; parts.sort((p, q) => q[0].length - p[0].length); let m = 0, c = 0; for (let i = 0; i < seen.length; i += 5) if (seg.labels[i] === main && seg.alpha[i] > 127) { m += lit(i); c++; } m /= c || 1;
+      for (const [px, v] of parts.slice(1)) if (px.length < parts[0][0].length * 0.35 && Math.abs(v - m) < Math.abs(v - parts[0][1])) for (const i of px) seg.labels[i] = main; } }
   seg.means.push([128, 128, 128], [128, 128, 128]); seg.palette.push('#808080', '#808080');
   // main yarn, light lines, dark lines, then the rest; areas that are nearly gone go back to the main yarn
   const n = seg.means.map(() => 0); for (let i = 0; i < seg.labels.length; i++) if (seg.alpha[i] > 127) n[seg.labels[i]]++;

@@ -35,5 +35,9 @@ export async function findGarment(canvas, x = 0.5, y = 0.5) {
     if (skin > n * 0.012 && clothes > n * 0.35) for (let i = 0; i < N; i++) a[i] *= 1 - Math.max(0, Math.min(1, (hair[i] + body[i] + face[i] - 0.35) / 0.3));
     if (skin > n * 0.012 && clothes > n * 0.35) { const m = boxMean(a, W, H, Math.round(Math.max(W, H) / 60)); for (let i = 0; i < N; i++) if (m[i] < 0.3) a[i] = 0; } // thin lines left around the hair
   }
+  { // a loose piece that is much smoother than the rest, such as the phone in a mirror photo, is not knitting
+    const d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data, v = Float32Array.from({ length: N }, (_, i) => Math.sqrt(0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2])), e = Math.max(1, Math.round(Math.max(W, H) / 400)), m = boxMean(v, W, H, e), deep = boxMean(Float32Array.from(a, (x) => (x > 0.5 ? 1 : 0)), W, H, e * 2), seen = new Uint8Array(N), parts = [];
+    for (let s = 0; s < N; s++) if (a[s] > 0.5 && !seen[s]) { const st = [s], px = [], bits = []; seen[s] = 1; while (st.length) { const i = st.pop(), x = i % W; px.push(i); if (deep[i] > 0.999) bits.push(Math.abs(v[i] - m[i])); for (const j of [x ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < N && !seen[j] && a[j] > 0.5) { seen[j] = 1; st.push(j); } } bits.sort((p, q) => p - q); parts.push({ px, busy: bits.length > 20 ? bits[bits.length >> 1] : null }); }
+    parts.sort((p, q) => q.px.length - p.px.length); const main = parts[0]; for (const t of parts.slice(1)) if (main.busy && t.px.length < main.px.length * 0.08 && (t.busy === null || t.busy < main.busy * 0.4)) { for (const i of t.px) a[i] = 0; } }
   return a;
 }
