@@ -673,21 +673,49 @@ function undo(p) {
   c.n = l.n; if (l.g && p.guide) [p.guide.step, p.guide.row] = l.g; save(); render(); toast(`${c.name} is back to ${c.n}`);
 }
 
+const PATTERN = { key: 'patternName', label: 'Pattern', ph: 'Write its name, or choose from yours' };
+// Write the name of the pattern and choose it by its picture. A name that is not among your patterns is kept as written.
+function patternPicker(form, id) {
+  const f = form.elements, input = f.patternName, box = document.createElement('div'); let auto = {}; box.className = 'found pats'; box.hidden = true; input.closest('.field').after(box); input.insertAdjacentHTML('afterend', '<input type="hidden" name="patternId">');
+  const one = () => db.patterns.find((x) => x.id === f.patternId.value), line = (x) => [x.designer, x.craft, x.pdf && `${x.pdf.pages} ${x.pdf.pages === 1 ? 'page' : 'pages'}`].filter(Boolean).join(' · ');
+  const list = () => {
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean), l = db.patterns.filter((x) => words.every((w) => `${x.name} ${x.designer || ''} ${x.craft || ''} ${x.kind || ''}`.toLowerCase().includes(w))).sort((a, b) => (b.at || 0) - (a.at || 0));
+    box.className = 'found pats'; box.hidden = !db.patterns.length; box.scrollTop = 0;
+    box.innerHTML = l.length ? l.map((x) => `<button type="button" data-pat="${x.id}">${thumb(x, I.book)}<span><b>${esc(x.name)}</b><span>${esc(line(x))}</span></span></button>`).join('') : '<p class="muted">Not among your patterns. The name is saved as you write it.</p>';
+  };
+  const picked = () => {
+    const x = one(); if (!x) { box.hidden = true; return; } input.value = x.name; box.className = 'found picked pats'; box.hidden = false;
+    box.innerHTML = `<div class="item">${thumb(x, I.book)}<span class="txt"><b>${esc(x.name)}</b><span>${esc(line(x))}</span></span></div><div class="row">${x.pdf ? '<button type="button" class="btn sm" data-look>Look at it</button>' : ''}<button type="button" class="btn sm ghost" data-none>Change</button></div>`;
+  };
+  input.addEventListener('focus', () => { if (!one()) list(); }); input.addEventListener('input', () => { f.patternId.value = ''; list(); });
+  let down = false; const shut = () => { const at = document.activeElement; if (!one() && at !== input && form.contains(at) && !box.contains(at)) box.hidden = true; };
+  form.addEventListener('mousedown', () => { down = true; addEventListener('mouseup', () => { down = false; setTimeout(shut); }, { once: true }); }); form.addEventListener('focusin', () => { if (!down) shut(); });
+  box.onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if ('look' in b.dataset) { openPdf(one()); return; }
+    if ('none' in b.dataset) { f.patternId.value = input.value = ''; input.focus(); list(); return; }
+    f.patternId.value = b.dataset.pat; input.blur(); picked(); const x = one(); // the rest follows, except what you wrote yourself
+    for (const [k, v] of [['name', x.name], ['craft', x.craft], ['needles', x.tools]]) { const i = f[k]; if (i && v && (!i.value || i.value === auto[k] || (k === 'craft' && !i.dataset.mine))) i.value = auto[k] = v; }
+  };
+  f.craft.addEventListener('change', () => { f.craft.dataset.mine = 1; });
+  f.patternId.value = id || ''; picked();
+}
+// The name of one of your patterns, written in full, is that pattern.
+function tiePattern(o) { const t = (o.patternName || '').trim(); o.patternId ||= (t && db.patterns.find((x) => x.name.toLowerCase() === t.toLowerCase())?.id) || ''; o.patternName = o.patternId ? '' : t; }
 function editProject(p, preset = {}) {
-  const pats = [['', 'None'], ...db.patterns.map((x) => [x.id, x.name])];
   formSheet({
     title: p ? 'Edit project' : 'New project', value: p ? { ...p, done: dayOf(p.doneAt) } : { status: 'In progress', ...preset },
     fields: [
-      { key: 'name', label: 'Name', ph: 'Blue raglan sweater', req: true },
+      PATTERN, { key: 'name', label: 'Name', ph: 'Blue raglan sweater', req: true },
       { key: 'craft', label: 'Craft', type: 'select', options: CRAFTS, half: true },
       { key: 'status', label: 'Status', type: 'select', options: p?.status === 'Finished' ? ['Finished'] : ['In progress', 'Planned'], half: true },
-      { key: 'patternId', label: 'Pattern', type: 'select', options: pats },
       { key: 'recipient', label: 'Who is it for?', ph: 'Me', half: true }, p?.status === 'Finished' ? { key: 'done', label: 'Finished on', type: 'date', half: true } : { key: 'due', label: 'Due date', type: 'date', half: true },
       { key: 'needles', label: 'Needles, hook or tools', ph: '4 mm circular' },
       { key: 'notes', label: 'Notes', type: 'textarea', ph: 'Gauge, size, changes…' },
     ],
+    mount: (el) => patternPicker($('form', el), p ? p.patternId : preset.patternId),
     onSave: (o) => {
-      if (o.done) p.doneAt = noon(o.done); delete o.done;
+      tiePattern(o); if (o.done) p.doneAt = noon(o.done); delete o.done;
       if (p) { if (o.patternId !== (p.patternId || '')) delete p.guide; Object.assign(p, o); if (p.status === 'Planned') stopTimer(p); toast('Saved'); return; }
       const n = { id: uid(), at: Date.now(), ms: 0, uses: [], photos: [], log: [], ...preset, ...o, counters: [{ id: uid(), name: UNIT[o.craft], n: 0, goal: 0 }] };
       const pt = db.patterns.find((x) => x.id === o.patternId); if (pt?.holds) { for (const h of pt.holds) { const y = db.yarn.find((x) => x.id === h.id); if (y && !n.uses.some((u) => u.id === h.id)) n.uses.push({ t: 'yarn', id: y.id, n: h.n, name: called(y) }); } delete pt.holds; } // what was reserved for the pattern comes along
@@ -704,12 +732,13 @@ function addFinished() {
   formSheet({
     title: 'Add a finished project', top: `<label class="attach" for="f-photo">${I.camera}<span id="ph-l">Add photos</span></label><input type="file" id="f-photo" accept="image/*" multiple hidden>`,
     fields: [
-      { key: 'name', label: 'Name', ph: 'Blue raglan sweater', req: true }, { key: 'craft', label: 'Craft', type: 'select', options: CRAFTS, half: true }, { key: 'done', label: 'Finished on', type: 'date', def: dayOf(), half: true },
+      PATTERN, { key: 'name', label: 'Name', ph: 'Blue raglan sweater', req: true }, { key: 'craft', label: 'Craft', type: 'select', options: CRAFTS, half: true }, { key: 'done', label: 'Finished on', type: 'date', def: dayOf(), half: true },
       { key: 'recipient', label: 'Who is it for?', ph: 'Me', half: true }, { key: 'needles', label: 'Needles, hook or tools', ph: '4 mm', half: true }, { key: 'notes', label: 'Notes', type: 'textarea', ph: 'Size, changes…' },
     ],
-    mount: (el) => { $('[type=submit]', el).insertAdjacentHTML('afterend', '<button class="btn ghost block" type="submit" id="and-yarn">Save and add the yarn</button>'); $('#and-yarn', el).onclick = () => { yarn = true; }; $('[type=submit]', el).onclick = () => { yarn = false; };
+    mount: (el) => { patternPicker($('form', el)); $('[type=submit]', el).insertAdjacentHTML('afterend', '<button class="btn ghost block" type="submit" id="and-yarn">Save and add the yarn</button>'); $('#and-yarn', el).onclick = () => { yarn = true; }; $('[type=submit]', el).onclick = () => { yarn = false; };
       $('#f-photo', el).onchange = (e) => { files = [...e.target.files]; $('#ph-l', el).textContent = files.length > 1 ? `${files.length} photos` : files[0]?.name || 'Add photos'; }; },
     onSave: ({ done, ...o }) => {
+      tiePattern(o);
       const p = { id: uid(), at: Date.now(), ms: 0, uses: [], photos: [], log: [], ...o, status: 'Finished', doneAt: noon(done || dayOf()), counters: [{ id: uid(), name: UNIT[o.craft], n: 0, goal: 0 }] };
       db.projects.push(p); ui.fin = 'projects'; toast('Added to your finished projects'); if (files.length) addPhotos(p, files).then(render); if (yarn) { go('finished', p.id); pastYarn(p); }
     },
@@ -879,7 +908,7 @@ function projectPage(p) {
     ${done ? `${p.photos.length ? `<div class="shots${p.photos.length > 1 ? ' many' : ''}">${[coverOf(p), ...p.photos.filter((id) => id !== coverOf(p)).reverse()].map((id) => `<button data-ph="${id}" aria-label="View photo"></button>`).join('')}</div>` : ''}
       <label class="${p.photos.length ? 'btn sm ghost block' : 'attach tall'}" for="ph" role="button">${I.camera}<span>${p.photos.length ? 'Add more photos' : 'Add photos of it'}</span></label><input type="file" id="ph" accept="image/*" multiple hidden>
       <button class="btn block" id="sum">View summary</button>` : `<div class="card timer"><div><b id="clock">${clock(spent(p))}</b><span>time spent</span></div><button class="btn sm ${p.started ? 'ghost' : ''}" id="time">${p.started ? 'Pause' : 'Start timer'}</button></div>`}
-    ${pt ? `<div class="card item"><span class="dot">${I.book}</span><button class="txt" id="pt"><b>${esc(pt.name)}</b><span>${p.guide ? 'You are here' : 'Pattern'}</span></button><button class="btn sm" id="guide">Follow</button></div><button class="card here-card" id="here" hidden></button>` : ''}
+    ${pt ? `<div class="card item">${thumb(pt, I.book)}<button class="txt" id="pt"><b>${esc(pt.name)}</b><span>${p.guide ? 'You are here' : 'Pattern'}</span></button><button class="btn sm" id="guide">Follow</button></div><button class="card here-card" id="here" hidden></button>` : p.patternName ? `<div class="card item"><span class="dot">${I.book}</span><span class="txt"><b>${esc(p.patternName)}</b><span>Pattern</span></span></div>` : ''}
     ${done ? '' : `<button class="btn sm ghost block" id="chart">${I.ruler}${chartOf(p) ? `Chart: row ${chartOf(p).row} of ${chartOf(p).rows} · repeat ${chartOf(p).rep}` : 'Chart ruler'}</button>`}
     ${done && !p.counters.some((c) => c.n) ? '' : `<div class="head"><h2>Counters</h2><span class="row">${done ? '' : `<button class="btn sm ghost" id="undo">Undo</button><button class="btn sm" id="newc">New</button>`}</span></div>
     ${p.counters.map((c) => `<div class="card cnt"><button class="cnt-h" data-ce="${c.id}"><b>${esc(c.name)}</b><span>${c.goal ? `goal ${c.goal}` : 'edit'}</span></button>
@@ -930,7 +959,7 @@ async function openPdf(p, buf, at, ch) {
   const holder = ch?.holder || (at && at.holder) || p;
   try { buf = buf || await fileGet(ch?.img || p.id); } catch { buf = null; }
   if (!buf) { toast('The PDF is not on this device'); return; }
-  const el = document.createElement('div'); el.className = 'viewer';
+  const el = document.createElement('div'); el.className = $('.scrim') ? 'viewer over' : 'viewer'; // a look from a form lies on top of it
   el.innerHTML = `<header><button class="round" data-x aria-label="Close">${I.close}</button><b>${esc(p.name || 'Pattern')}</b><span class="row">${p.id ? `<button class="round" data-rul aria-label="Chart ruler" aria-pressed="false">${I.ruler}</button>` : ''}<button class="round" data-z="-1" aria-label="Zoom out">${I.minus}</button><button class="round" data-z="1" aria-label="Zoom in">${I.plus}</button></span></header><div class="pages"><p class="sub it">Opening the PDF…</p></div>`;
   document.body.append(el); guard();
   const box = $('.pages', el); let zoom = 1, handle = null, rul = null;
@@ -1743,7 +1772,7 @@ window.addEventListener('popstate', (e) => {
   if (!e.state) { history.replaceState({ root: 1 }, ''); fromHash(); return; } // the address was changed by hand
   if (e.state.up) { guard(); render(); return; }
   const top = $$('.viewer').at(-1);
-  const cam = $('.viewer.cam'); if (cam && $('.scrim')) { $('[data-x]', cam).click(); guard(); return; } // back to the form behind the camera
+  const cam = $('.viewer.cam, .viewer.over'); if (cam && $('.scrim')) { $('[data-x]', cam).click(); guard(); return; } // back to the form behind the camera
   if ($('.scrim')) { $('#sheet-root').innerHTML = ''; go(tab, ui.open); } else if (top) { $('[data-x]', top).click(); go(tab, ui.open); } else go(ui.open ? tab : 'home');
 });
 history.replaceState(history.state || { root: 1 }, '', location.href);
