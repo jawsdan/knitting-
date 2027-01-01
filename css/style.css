@@ -491,3 +491,7 @@ input[type=date] { -webkit-appearance: none; appearance: none; display: block; w
 .pats[hidden] { display: none; }
 .viewer.over { z-index: 60; } .viewer.over [data-rul] { display: none; }
 .pats .btn { white-space: nowrap; }
+.g-part { display: flex; align-items: center; gap: 10px; padding: 0 16px; } .g-part .round { flex: none; } .g-part .round:disabled { opacity: .3; } .g-part .go { background: var(--moss); } .g-part .go svg, .g-next svg { transform: scaleX(-1); } .g-part .go:not(:disabled) svg { stroke: var(--on); }
+.g-part .g-where { flex: 1; min-width: 0; margin: 0; position: relative; display: grid; text-align: center; } .g-where b { font-size: 17px; } .g-where span { color: var(--soft); font-weight: 700; } .g-part .g-where select { position: absolute; inset: 0; width: 100%; max-width: none; height: 100%; margin: 0; opacity: 0; font-size: 16px; }
+.g-next { margin-top: 8px; gap: 8px; } .g-next i { display: inline-flex; } .g-end { text-align: center; }
+.plus { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 56px; border: 2px dashed var(--sand); border-radius: 18px; background: none; font-weight: 800; } .plus svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; } #yarns .found { margin: 0; } #yarns { gap: 10px; } #more { gap: 8px; }

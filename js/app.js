@@ -748,15 +748,15 @@ function addFinished() {
 // Stripes take many colors, so the next one can be added right away. `added` are the ones from this round.
 const soFar = (added) => (added.length ? `<div class="sofar"><div class="list">${added.map((u) => `<div class="item"><span class="dot" style="background:${esc(paint(u.past ? u : stashItem(u)) || '#ccc')}"></span><span class="txt"><b>${esc(hued(u.past ? u : stashItem(u)))}</b><span>${esc(amount(u.t, u.past ? u : stashItem(u), u.n))}</span></span></div>`).join('')}</div><button type="button" class="btn sm" id="enough">That was all</button></div>` : '');
 // Puts "Save and add another color" under Save. → a function that tells if it was tapped
-function another(el, onDone) {
-  let more = false; const main = $('form [type=submit]', el); main.insertAdjacentHTML('afterend', '<button class="btn ghost block" type="submit" id="more">Save and add another color</button>');
+function another(el, onDone, label = 'Save and add another color') {
+  let more = false; const main = $('form [type=submit]', el); main.insertAdjacentHTML('afterend', `<button class="btn ghost block" type="submit" id="more">${I.plus}${label}</button>`);
   main.addEventListener('click', () => { more = false; }); $('#more', el).addEventListener('click', () => { more = true; }); if ($('#enough', el)) $('#enough', el).onclick = onDone; return () => more;
 }
 const unlink = (u) => { const y = u?.off && db.yarn.find((q) => q.id === u.y); if (y) y.skeins = fine((Number(y.skeins) || 0) + u.off); }; // what it took from the stash goes back
 function pastYarn(p, u, added = []) {
   let more = () => false;
   formSheet({
-    title: u ? u.name : added.length ? 'Next color' : 'Which yarn did you use?', top: soFar(added), value: u && { ...u, n: whole(u, u.n) || (u.grams > 0 ? '' : u.n), g: u.grams > 0 && Math.round(bit(u, u.n) * u.grams * 10) / 10 || '' }, intro: '<p class="muted">Choose from your stash, or search for any other yarn.</p>',
+    title: u ? u.name : added.length ? 'Next yarn' : 'Which yarn did you use?', top: soFar(added), value: u && { ...u, n: whole(u, u.n) || (u.grams > 0 ? '' : u.n), g: u.grams > 0 && Math.round(bit(u, u.n) * u.grams * 10) / 10 || '' }, intro: '<p class="muted">Choose from your stash, or search for any other yarn.</p>',
     fields: [
       { key: 'name', label: 'Name', ph: 'Search or type, for example Air', req: true },
       { key: 'n', label: 'Skeins used', type: 'number', half: true }, { key: 'g', label: '+ grams', type: 'number', ph: '0', half: true },
@@ -765,7 +765,7 @@ function pastYarn(p, u, added = []) {
       { key: 'meters', label: 'Meters per skein', type: 'number', half: true }, { key: 'fiber', label: 'Fiber', ph: '100% wool', half: true },
     ],
     mount: (el, close) => {
-      const form = $('form', el), f = form.elements; if (u) form.dataset.old = 1; else more = another(el, () => { close(); openShop(added); }); form.addEventListener('input', (e) => { e.target.dataset.touched = 1; e.target.classList.remove('filled'); }); let own = u?.y && db.yarn.find((y) => y.id === u.y);
+      const form = $('form', el), f = form.elements; if (u) form.dataset.old = 1; else if (added.length < 14) more = another(el, () => { close(); openShop(added); }, 'Add another yarn'); else $('#enough', el).onclick = () => { close(); openShop(added); }; form.addEventListener('input', (e) => { e.target.dataset.touched = 1; e.target.classList.remove('filled'); }); let own = u?.y && db.yarn.find((y) => y.id === u.y);
       f.n.closest('.two').insertAdjacentHTML('afterend', '<div class="stack tight" id="rem"><b>Or write what is left</b><div class="two"><label class="field">Full skeins<input name="ln" type="number" min="0" step="any" inputmode="decimal" placeholder="0"></label><label class="field">+ grams<input name="lg" type="number" min="0" step="any" inputmode="decimal" placeholder="0"></label></div><p class="muted" id="rem-s" role="status" hidden></p></div><label class="tick" id="off"><input type="checkbox" name="off" value="1"><span></span></label><input type="hidden" name="y">');
       let have = 0, wrong = ''; const say = (t) => { $('#rem-s', el).textContent = t; $('#rem-s', el).hidden = !t; };
       const link = (y) => { if (own && !y) f.shade.value = f.hue.value = ''; own = y; f.y.value = y ? y.id : ''; have = y ? fine((Number(y.skeins) || 0) + (u?.y === y.id ? u.off || 0 : 0)) : 0; f.ln.value = f.lg.value = ''; wrong = ''; say('');
@@ -812,8 +812,8 @@ function addUse(p, added = []) {
   if (!free.length) { toast(added.length ? 'That was everything in your stash' : 'Add yarn or fabric to your stash first'); return; }
   if (last) free.sort(([a], [b]) => { const same = (k) => stashItem({ t: k.split(':')[0], id: k.split(':')[1] })?.name === last.name; return same(b) - same(a); }); // the next color is often the same yarn
   formSheet({
-    title: added.length ? 'Next color' : 'Add from stash', top: soFar(added), fields: [{ key: 'ref', label: 'Material', type: 'select', options: free }, { key: 'n', label: 'How much do you expect to use?', type: 'number', def: 1 }],
-    mount: (el, close) => { more = another(el, close); // leftovers are counted in grams here too
+    title: added.length ? 'Next yarn' : 'Add from stash', top: soFar(added), fields: [{ key: 'ref', label: 'Material', type: 'select', options: free }, { key: 'n', label: 'How much do you expect to use?', type: 'number', def: 1 }],
+    mount: (el, close) => { more = another(el, close, 'Add another yarn'); // leftovers are counted in grams here too
       const { ref, n } = $('form', el).elements, label = n.closest('label').firstChild, show = () => { const [t, id] = ref.value.split(':'), x = stashItem({ t, id }), r = t === 'yarn' && x.rest; label.data = r ? 'How many grams do you expect to use?' : 'How much do you expect to use?'; n.value = r ? grams(x) : 1; }; ref.onchange = show; show();
     },
     onSave: (o) => { const [t, id] = o.ref.split(':'), x = stashItem({ t, id }); if (t === 'yarn' && x.rest) o.n = fine(o.n / x.grams); const use = { t, id, n: o.n, name: called(x) }; p.uses.push(use); if (more()) addUse(p, [...added, use]); },
@@ -823,11 +823,19 @@ function finish(p) {
   stopTimer(p); save();
   sheet(`<h2>All done!</h2><p class="sub">${esc(p.name)}</p><form class="stack">
     <label class="attach" for="f-photo">${I.camera}<span id="ph-l">Add photos of the result</span></label><input type="file" id="f-photo" accept="image/*" multiple hidden>
-    ${p.uses.some(stashItem) ? '' : '<p class="muted">No materials are linked to this project, so your stash stays the same.</p>'}
-    <button class="btn block">Finish project</button></form>`, (el, close) => {
-    let files = [];
+    <div class="stack tight" id="yarns"></div>
+    <button class="btn block" type="submit">Finish project</button></form>`, (el, close) => {
+    let files = []; const uses = [...p.uses], box = $('#yarns', el), MOST = 15; let open = false;
+    const show = () => { // every + is one more yarn
+      const rest = db.yarn.filter((y) => y.skeins > 0 && !uses.some((u) => u.id === y.id)).sort((a, b) => (b.at || 0) - (a.at || 0)), name = (u) => (u.past ? hued(u) : stashItem(u) ? hued(stashItem(u)) : u.name);
+      box.innerHTML = `<b>Yarn you used</b>${uses.map((u, i) => `<div class="card item"><span class="dot" style="background:${esc(paint(u.past ? u : stashItem(u) || u) || '#ccc')}"></span><span class="txt"><b>${esc(name(u))}</b><span>${stashItem(u) ? `you have ${esc(amount(u.t, stashItem(u)))}` : 'not in your stash'}</span></span><button type="button" class="x" data-un="${i}" aria-label="Remove ${esc(name(u))}">${I.close}</button></div>`).join('')}
+        ${open ? `<div class="found" id="which">${rest.map((y) => `<button type="button" class="own-y" data-add="${y.id}"><span class="dot" style="background:${esc(paint(y))}"></span><span><b>${esc(hued(y))}</b><span>${esc([y.brand, amount('yarn', y)].filter(Boolean).join(' · '))}</span></span></button>`).join('')}</div>` : uses.length >= MOST ? `<p class="muted">${MOST} is the most.</p>` : rest.length ? `<button type="button" class="plus" id="one-more">${I.plus}<span>${uses.length ? 'Add another yarn' : 'Choose yarn'}</span></button>` : `<p class="muted">${uses.length ? 'There is no more yarn in your stash.' : 'Your stash is empty. You can add yarn to the project after it is finished.'}</p>`}`;
+      if ($('#one-more', el)) $('#one-more', el).onclick = () => { open = true; show(); $('#which', el).scrollIntoView({ block: 'nearest' }); };
+      $$('[data-add]', box).forEach((b) => (b.onclick = () => { const y = db.yarn.find((q) => q.id === b.dataset.add); uses.push({ t: 'yarn', id: y.id, n: 0, name: called(y) }); open = false; show(); }));
+      $$('[data-un]', box).forEach((b) => (b.onclick = () => { uses.splice(Number(b.dataset.un), 1); open = false; show(); }));
+    }; show();
     $('#f-photo', el).onchange = (e) => { if (e.target.files.length) files = [...e.target.files]; if (files.length) $('#ph-l', el).textContent = files.length > 1 ? `${files.length} photos` : files[0].name; };
-    $('form', el).onsubmit = async (e) => { e.preventDefault(); $('.btn', e.target).disabled = true; if (files.length) await addPhotos(p, files); close(); if (p.uses.some(stashItem)) whatIsLeft(p); else finished(p); };
+    $('form', el).onsubmit = async (e) => { e.preventDefault(); $('[type=submit]', e.target).disabled = true; p.uses = uses; save(); if (files.length) await addPhotos(p, files); close(); if (p.uses.some(stashItem)) whatIsLeft(p); else finished(p); };
   });
 }
 // used[i] = how much of material i went into the project
@@ -915,7 +923,7 @@ function projectPage(p) {
       <div class="counter"><button class="minus" data-c="${c.id}" data-d="-1" aria-label="${esc(c.name)} minus 1" ${done ? 'disabled' : ''}>−</button><b>${c.n}</b><button data-c="${c.id}" data-d="1" aria-label="${esc(c.name)} plus 1" ${done ? 'disabled' : ''}>+</button></div>
       ${c.goal ? `<div class="bar"><i style="width:${Math.min(100, (c.n / c.goal) * 100)}%"></i></div>` : ''}</div>`).join('')}`}
     <div class="head"><h2>Materials</h2>${done ? '<button class="btn sm" id="past">Add yarn</button>' : '<button class="btn sm" id="use">From stash</button>'}</div>
-    ${p.uses.length ? `<div class="list">${p.uses.map((u, i) => { const x = stashItem(u); if (u.past) return `<div class="card item"><button class="item grow" data-past="${i}"><span class="dot" style="background:${esc(paint(u))}"></span><span class="txt"><b>${esc(hued(u))}</b><span>used ${esc(amount('yarn', u, u.taken))}</span></span><i class="pen">${I.pen}</i></button></div>`; return `<div class="card item"><span class="dot" style="background:${esc(paint(x) || paint(u) || '#ccc')}"></span><span class="txt"><b>${esc(x ? hued(x) : u.name)}</b><span>${done ? 'used' : p.status === 'Planned' ? 'reserved' : 'using'} ${x ? esc(amount(u.t, x, done ? u.taken ?? u.n : u.n)) : fmt(done ? u.taken ?? u.n : u.n)}${x ? ` · ${esc(amount(u.t, x))} in stash` : ' · removed from stash'}</span></span>${done ? '' : `<button class="x" data-ru="${i}" aria-label="Remove">${I.close}</button>`}</div>`; }).join('')}</div>` : `<p class="muted">${esc(p.yarn || (done ? 'Add the yarn you used, and it gets its own place in your yarn shop.' : 'Link yarn or fabric and it comes off your stash when you finish.'))}</p>`}
+    ${p.uses.length ? `<div class="list">${p.uses.map((u, i) => { const x = stashItem(u); if (u.past) return `<div class="card item"><button class="item grow" data-past="${i}"><span class="dot" style="background:${esc(paint(u))}"></span><span class="txt"><b>${esc(hued(u))}</b><span>used ${esc(amount('yarn', u, u.taken))}</span></span><i class="pen">${I.pen}</i></button></div>`; return `<div class="card item"><span class="dot" style="background:${esc(paint(x) || paint(u) || '#ccc')}"></span><span class="txt"><b>${esc(x ? hued(x) : u.name)}</b><span>${done && !(u.taken ?? u.n) ? 'amount not written' : `${done ? 'used' : p.status === 'Planned' ? 'reserved' : 'using'} ${x ? esc(amount(u.t, x, done ? u.taken ?? u.n : u.n)) : fmt(done ? u.taken ?? u.n : u.n)}`}${x ? ` · ${esc(amount(u.t, x))} in stash` : ' · removed from stash'}</span></span>${done ? '' : `<button class="x" data-ru="${i}" aria-label="Remove">${I.close}</button>`}</div>`; }).join('')}</div>` : `<p class="muted">${esc(p.yarn || (done ? 'Add the yarn you used, and it gets its own place in your yarn shop.' : 'Link yarn or fabric and it comes off your stash when you finish.'))}</p>`}
     <div class="head"><h2>How to wash it</h2><button class="btn sm ghost" id="care">Edit</button></div>${careCard(p)}
     ${done ? '' : `<div class="head"><h2>Photos</h2><label class="btn sm" for="ph">Add photo</label><input type="file" id="ph" accept="image/*" multiple hidden></div>
     <div class="grid3">${p.photos.map((id) => `<button data-ph="${id}" aria-label="View photo"></button>`).join('')}</div>`}
@@ -1010,30 +1018,46 @@ async function patternSteps(pt) {
   const G = await import('./guide.js'), text = await patternText(pt).catch(() => ''), old = read.get(pt.id); if (!text) return null;
   if (old?.text === text && old.own === pt.sizes) return old;
   let sizes = G.parseSizes(pt.sizes); if (!sizes.length) sizes = G.findSizes(text);
-  const r = { G, text, own: pt.sizes, sizes, steps: G.splitSteps(text), lang: G.language(text), words: G.ownWords(text), plans: {} }; read.set(pt.id, r); return r;
+  const r = { G, text, own: pt.sizes, sizes, steps: G.splitSteps(text), lang: G.language(text), words: G.ownWords(text), plans: {} }; r.cut = {}; read.set(pt.id, r); return r;
+}
+// The parts of the pattern for one size. `begin` is the first one where something is made, before that comes yarn, gauge and the like.
+function partsFor(r, g) {
+  return (r.cut[g.size] ||= (() => { const plan = planFor(r, g.size), l = r.G.partsOf(r.steps, (i) => !!plan[i].skip), first = r.G.firstStep(r.steps); l.begin = Math.max(0, l.findIndex((q) => first < q.to)); return l; })());
+}
+const partAt = (l, step) => Math.max(0, l.findIndex((q) => step >= q.from && step < q.to));
+const partName = (q) => (q.t || 'Pattern') + (q.n > 1 ? ` (${q.k} of ${q.n})` : '');
+const partNo = (l, k) => (k < l.begin ? 'Before you start' : `Part ${k - l.begin + 1} of ${l.length - l.begin}`);
+const stepsIn = (g, q) => { const out = []; for (let i = q.from; i < q.to; i++) if (g.plan[i] !== -1) out.push(i); return out; };
+// Goes to part k. The place in the part you leave is kept. → false when there is none
+function turnPart(r, g, k) {
+  const l = partsFor(r, g), at = partAt(l, g.step), q = l[k]; if (!q || k === at) return false;
+  (g.been ||= {})[l[at].from] = [g.step, g.row || 0]; const own = stepsIn(g, q), was = g.been[q.from]; [g.step, g.row] = was && own.includes(was[0]) ? was : [own[0], 0]; return true;
 }
 const forSize = (r, t, size) => r.G.pickSize(t, r.sizes.length, size).map((x) => x.t).join('');
 const planFor = (r, size) => (r.plans[size] ||= r.G.plan(r.steps, r.sizes, size));
 // Puts the saved place in step with how the pattern is read now.
 function syncGuide(r, g) {
   if (g.size >= r.sizes.length) g.size = 0; const { steps } = r, same = (i) => steps[i]?.t.startsWith(g.t); let moved = false;
-  if (g.t && !same(g.step)) { let best = -1; steps.forEach((_, i) => { if (same(i) && (best < 0 || Math.abs(i - g.step) < Math.abs(best - g.step))) best = i; }); if (best >= 0) g.step = best; else moved = true; }
+  // g.t is the text of step g.tAt. It only tells that the pattern is read differently now if you have not moved on since it was written.
+  const fresh = g.tAt === undefined ? g.of !== steps.length : g.tAt === g.step;
+  if (g.t && fresh && !same(g.step)) { let best = -1; steps.forEach((_, i) => { if (same(i) && (best < 0 || Math.abs(i - g.step) < Math.abs(best - g.step))) best = i; }); if (best >= 0) g.step = best; else moved = true; delete g.been; }
   else if (!g.t && g.of && g.of !== steps.length) moved = true;
   const plan = planFor(r, g.size); g.plan = plan.map((x) => (x.note ? -3 : x.rows)); g.step = Math.min(g.step, steps.length - 1); g.of = steps.length;
-  let i = g.step; while (g.plan[i] === -1 && i < steps.length - 1) i++; if (g.plan[i] === -1) while (i > 0 && g.plan[i] === -1) i--; if (i !== g.step) { g.step = i; g.row = 0; } g.t = steps[i].t.slice(0, 50); return moved;
+  let i = g.step; while (g.plan[i] === -1 && i < steps.length - 1) i++; if (g.plan[i] === -1) while (i > 0 && g.plan[i] === -1) i--; if (i !== g.step) { g.step = i; g.row = 0; } g.t = steps[i].t.slice(0, 50); g.tAt = i; return moved;
 }
 // Your place in words: section, step, row and what this row says.
 function placeOf(r, g) {
-  const plan = planFor(r, g.size), own = r.steps.filter((s, i) => !s.head && !plan[i].skip), s = r.steps[g.step]; if (!s) return null;
+  const plan = planFor(r, g.size), s = r.steps[g.step]; if (!s) return null;
   const t = forSize(r, s.t, g.size), info = plan[g.step], row = Math.min(g.row || 0, info.rows ? info.rows - 1 : Infinity);
   const at = row + (info.start ? info.start - 1 : 0), nth = info.len ? (at % info.len) + 1 : 0, turns = info.times || (info.len && !info.open ? Math.round(info.rows / info.len) : 0);
   const from = info.from && info.len ? info.from + nth - 1 : 0, n = from || (info.own ? info.from + row : 0), text = n ? r.G.rowText(r.steps, info.own ? g.step + 1 : g.step, n) : '', say = text === s.t ? '' : text; // an own row only when it points to another one
-  return { t, info, row, section: r.G.sectionOf(r.steps, g.step), no: own.indexOf(s) + 1, of: own.length,
+  const l = partsFor(r, g), k = partAt(l, g.step), mine = stepsIn(g, l[k]);
+  return { t, info, row, k, part: partName(l[k]), nth: partNo(l, k), no: mine.indexOf(g.step) + 1, of: mine.length,
     rows: info.rows > 1 ? `Row ${row + 1} of ${info.rows} in this step` : info.open ? `Row ${row + 1}. Go on until the measurement is right` : '', turn: info.len > 1 && (turns !== 1 || info.open) ? (info.times && at >= info.len * info.times ? `All ${info.times} done` : `Repeat ${Math.floor(at / info.len) + 1}${turns ? ` of ${turns}` : ''}${info.from ? '' : ` · row ${nth} of ${info.len}`}`) : '', now: say && `${forSize(r, say, g.size)}` };
 }
 async function hereCard(pt, p) {
   const r = await patternSteps(pt), el = $('#here'); if (r && p.guide) syncGuide(r, p.guide); const w = r && el && placeOf(r, p.guide); if (!w || ui.open !== p.id) return;
-  el.innerHTML = `<b>${esc([w.section, `Step ${w.no} of ${w.of}`].filter(Boolean).join(' · '))}</b><span class="here-t">${esc(w.t)}</span>${w.rows || w.turn ? `<span class="muted">${esc([w.rows, w.turn].filter(Boolean).join(' · '))}</span>${w.info.rows ? `<span class="bar"><i style="width:${(w.row / w.info.rows) * 100}%"></i></span>` : ''}` : ''}${w.now ? `<span class="here-t"><b>Now:</b> ${esc(w.now)}</span>` : ''}`; el.hidden = false;
+  el.innerHTML = `<b>${esc([w.part, w.nth, `step ${w.no} of ${w.of}`].filter(Boolean).join(' · '))}</b><span class="here-t">${esc(w.t)}</span>${w.rows || w.turn ? `<span class="muted">${esc([w.rows, w.turn].filter(Boolean).join(' · '))}</span>${w.info.rows ? `<span class="bar"><i style="width:${(w.row / w.info.rows) * 100}%"></i></span>` : ''}` : ''}${w.now ? `<span class="here-t"><b>Now:</b> ${esc(w.now)}</span>` : ''}`; el.hidden = false;
 }
 
 // The guide: one step at a time, with the numbers for your size and abbreviations explained.
@@ -1059,20 +1083,20 @@ async function openGuide(pt, project) {
     save(); paint(true);
   };
   const paint = (jump) => {
-    g.t = steps[g.step].t.slice(0, 50); const plan = planFor(r, g.size), c = project?.counters[0], w = placeOf(r, g), heads = steps.map((s, i) => [s, i]).filter(([s]) => s.head), part = (t) => G.pickSize(t, sizes.length, g.size).map((x) => (x.hit ? `<mark>${esc(x.t)}</mark>` : esc(x.t))).join('');
+    g.t = steps[g.step].t.slice(0, 50); g.tAt = g.step; const plan = planFor(r, g.size), c = project?.counters[0], w = placeOf(r, g), parts = partsFor(r, g), q = parts[w.k], next = parts[w.k + 1], last = parts[w.k - 1], part = (t) => G.pickSize(t, sizes.length, g.size).map((x) => (x.hit ? `<mark>${esc(x.t)}</mark>` : esc(x.t))).join('');
     const top = $('.pages', el)?.scrollTop || 0;
-    el.innerHTML = `${head}<div class="g-bar"><p class="g-where"><b>${esc(w.section || 'Pattern')}</b> · step ${w.no} of ${w.of}${heads.length > 1 ? `<select data-jump aria-label="Go to a section"><option value="">Go to…</option>${heads.map(([s, i]) => `<option value="${i}">${esc(s.t)}</option>`).join('')}</select>` : ''}</p><div class="bar"><i style="width:${(w.no / w.of) * 100}%"></i></div>
+    el.innerHTML = `${head}<div class="g-bar"><div class="g-part"><button class="round" data-part="-1" aria-label="${last ? `Back to ${esc(partName(last))}` : 'This is the first part'}" ${last ? '' : 'disabled'}>${I.back}</button><label class="g-where"><b>${esc(w.part)}${parts.length > 1 ? ' ▾' : ''}</b><span>${esc(w.nth)} · step ${w.no} of ${w.of}</span>${parts.length > 1 ? `<select data-jump aria-label="Go to a part">${parts.map((x, i) => `<option value="${i}"${i === w.k ? ' selected' : ''}>${i >= parts.begin && i < w.k ? '✓ ' : ''}${esc(partName(x))}</option>`).join('')}</select>` : ''}</label><button class="round go" data-part="1" aria-label="${next ? `Next part: ${esc(partName(next))}` : 'This is the last part'}" ${next ? '' : 'disabled'}>${I.back}</button></div><div class="bar"><i style="width:${(w.no / w.of) * 100}%"></i></div>
       ${sizes.length ? `<div class="scroller">${sizes.map((s, i) => `<button class="chip ${i === g.size ? 'on' : ''}" data-size="${i}">${esc(s)}</button>`).join('')}</div>` : G.ONE_SIZE.test(text) || (pt.craft || 'Knitting') !== 'Knitting' ? '' : '<button class="link" data-sizes>No sizes found. Add them yourself</button>'}</div>
-      <div class="pages pad">${steps.map((s, i) => {
-        if (s.head) return `<h3 class="g-head">${esc(s.t)}</h3>`;
+      <div class="pages pad">${steps.slice(q.from, q.to).map((s, n) => {
+        const i = q.from + n; if (s.head) return `<h3 class="g-head">${esc(s.t)}</h3>`;
         const skip = plan[i].skip; if (skip) return `<div class="step off"><p>${part(s.t)}</p><small>${skip === 'ref' ? 'Counted where the pattern says to work this row' : `Not for size ${esc(sizes[g.size] || '')}`}</small></div>`;
         const cur = i === g.step, body = part(s.t), ex = cur ? G.explain(s.t + (w.now ? ' ' + w.now : ''), pt.craft || 'Knitting', lang, r.words) : [];
         return `<div class="step ${cur ? 'cur' : i < g.step ? 'past' : ''}" data-i="${i}" role="button" tabindex="0"><p>${body}</p>${cur && (w.rows || w.turn) ? `<div class="g-rows"><b>${esc(w.rows)}</b>${w.turn ? `<span>${esc(w.turn)}</span>` : ''}${w.info.rows ? `<span class="bar"><i style="width:${(w.row / w.info.rows) * 100}%"></i></span>` : ''}${w.now ? `<p>Now: ${esc(w.now)}</p>` : ''}</div>` : ''}${cur && body.includes('<mark>') ? `<small>In the pattern: ${esc(s.t)}</small>` : ''}${ex.length ? `<dl>${ex.map((x) => `<dt>${esc(x.term)}</dt><dd>${esc(x.say)}</dd>`).join('')}</dl>` : ''}</div>`;
-      }).join('')}<button class="link" data-edit>Edit the text</button><p class="muted">The guide is read automatically and can be wrong. Check the original when in doubt.</p></div>
+      }).join('')}${next ? `<button class="btn block g-next" data-part="1">Next: ${esc(partName(next))} <i>${I.back}</i></button>` : '<p class="g-end"><b>This is the last part.</b></p>'}<button class="link" data-edit>Edit the text</button><p class="muted">The guide is read automatically and can be wrong. Check the original when in doubt.</p></div>
       <footer><button class="btn sm ghost" data-go-step="-1">Back</button>${c && project.log?.length ? `<button class="btn sm ghost" data-undo aria-label="Undo the last row">Undo</button>` : ''}${plan[g.step].note ? '<button class="btn sm grow" data-go-step="1">Done, next step</button>' : `<button class="btn sm grow" data-row>${c ? `${esc(c.name)} ${c.n}` : `Row ${w.row}`} <b>+1</b></button><button class="btn sm ghost" data-go-step="1">Next</button>`}</footer>`;
-    if (jump) $('.step.cur', el)?.scrollIntoView({ block: 'center' }); else $('.pages', el).scrollTop = top;
+    if (jump) { if (w.no === 1) $('.pages', el).scrollTop = 0; else $('.step.cur', el)?.scrollIntoView({ block: 'center' }); } else $('.pages', el).scrollTop = top;
   };
-  el.addEventListener('change', (e) => { if ('jump' in e.target.dataset && e.target.value) { let i = Number(e.target.value); while (g.plan[i] === -1) i++; if (steps[i]) { g.step = i; g.row = 0; save(); paint(true); } } });
+  el.addEventListener('change', (e) => { if ('jump' in e.target.dataset && e.target.value) { if (turnPart(r, g, Number(e.target.value))) { save(); paint(true); } } });
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset.i) e.target.click(); });
   el.addEventListener('click', async (e) => {
     const b = e.target.closest('button, .step'); if (!b) return; const d = b.dataset;
@@ -1084,6 +1108,7 @@ async function openGuide(pt, project) {
     else if (d.size) { g.size = Number(d.size); syncGuide(r, g); save(); paint(); }
     else if ('row' in d) { const was = g.step; if (project) count(project, project.counters[0], 1); else { moveGuide(g, 1); save(); } paint(g.step !== was); if (g.step !== was) toast('Step done. Here is the next one'); }
     else if ('undo' in d) { const l = project.log.pop(), k = l && project.counters.find((x) => x.id === l.c); if (k) { k.n = l.n; if (l.g) [g.step, g.row] = l.g; save(); paint(true); } }
+    else if (d.part) { if (turnPart(r, g, partAt(partsFor(r, g), g.step) + Number(d.part))) { save(); paint(true); } }
     else if (d.goStep) { let i = g.step + Number(d.goStep); while (g.plan[i] === -1) i += Number(d.goStep); if (steps[i]) { g.step = i; g.row = 0; save(); paint(true); } else if (d.goStep > 0) toast('That was the last step!'); }
     else if (d.i) { if (g.step !== Number(d.i)) { g.step = Number(d.i); g.row = 0; } save(); paint(); }
   });

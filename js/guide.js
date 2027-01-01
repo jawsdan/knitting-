@@ -318,3 +318,16 @@ export const sectionOf = (steps, i) => { for (let k = i; k >= 0; k--) if (steps[
 
 // Slips the text reader makes in patterns, put right where the words around leave no doubt.
 export const mend = (t) => t.replace(/\bStrikkalle\b/g, 'Strikk alle').replace(/\balle mr\b/g, 'alle m r').replace(/\bMMA4?\b/g, 'MM4').replace(/(\d\)?)\s*mi(?= )/g, '$1 m i').replace(/\bXS(\s*[(,/]\s*)[58](?=\s*[),/])/g, 'XS$1S').replace(/\b(\d+)m\/(\d+)\s?p\s?pr/g, '$1 m / $2 p pr').replace(/\bsam! /g, 'saml ');
+
+// The pattern in parts, one for every heading, to work through one after the other. Long ones are cut, but rows 1, 2, 3 … stay together.
+// off(i): step i is not for this size. A part with nothing in it is left out of the list, so its steps are in no part.
+// → [{ t: name, from, to (not included), k, n: number k of the n pieces of a long part }]
+export function partsOf(steps, off = () => false, most = 12) {
+  const raw = []; let at = 0;
+  for (let i = 1; i <= steps.length; i++) if (i === steps.length || (steps[i].head && !steps.slice(at, i).every((s) => s.head))) { raw.push([at, i]); at = i; }
+  return raw.flatMap(([a, b]) => {
+    let first = a; while (first < b && steps[first].head) first++; const t = first > a ? steps[first - 1].t : '', own = [], cuts = [a]; for (let i = first; i < b; i++) if (!off(i)) own.push(i); if (!own.length) return [];
+    for (let from = 0; own.length - from > most;) { const left = own.length - from, size = Math.ceil(left / Math.ceil(left / 8)), row = (k) => rowNumbers(steps[own[k]].t).length; let c = from + size; while (c > from + 3 && row(c) && row(c - 1)) c--; if (c <= from + 3) c = from + size; cuts.push(own[c]); from = c; }
+    return cuts.map((c, k) => ({ t, from: c, to: cuts[k + 1] ?? b, k: k + 1, n: cuts.length }));
+  });
+}
